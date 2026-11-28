@@ -19,3 +19,4 @@ sdkconfig.old
 
 # Local review evidence
 .harness-state/
+.tamaos/

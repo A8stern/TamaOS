@@ -1,0 +1,8 @@
+[package]
+name = "tama-ui"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+tama-domain = { path = "../tama-domain" }

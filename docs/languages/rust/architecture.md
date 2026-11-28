@@ -32,3 +32,5 @@ The initial domain crate has no third-party dependencies. Host formatting, Clipp
 Architecture status: `aligned`.
 
 The minimal workspace, portable `tama-domain` crate, and semantic input event types implement boundaries already accepted in `docs/architecture.md`. This clearance does not decide the ESP platform/runtime or authorize hardware-specific code.
+
+The approved Mac-first slice adds `tama-ui` for deterministic navigation, mini-games and RGB565 rendering, and `tama-sim` for framebuffer presentation, keyboard, monotonic clock and a local file. `tama-ui` is `no_std`, has bounded state, and sends rectangles to a caller-provided fallible pixel output. Window dependencies stay in `tama-sim`. Portable snapshots use a versioned fixed-size encoding with range and integrity checks. Storage adapters own write policy and failures. The ESP boot spike remains separate until physical validation.

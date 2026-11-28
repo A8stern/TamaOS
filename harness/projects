@@ -1,3 +1,4 @@
 # name<TAB>path
 # firmware<TAB>apps/firmware
 domain	crates/tama-domain
+simulator	apps/tama-sim

@@ -1,0 +1,13 @@
+#!/bin/sh
+set -eu
+
+project=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+manifest="$project/Cargo.toml"
+
+case "$1" in
+  setup) command -v cargo >/dev/null ;;
+  check) cargo clippy --locked --manifest-path "$manifest" -p tama-ui -p tama-sim --all-targets -- -D warnings ;;
+  test) cargo test --locked --manifest-path "$manifest" -p tama-ui -p tama-sim ;;
+  build) cargo build --locked --manifest-path "$manifest" -p tama-sim ;;
+  *) echo "tama-sim: unsupported action: $1" >&2; exit 2 ;;
+esac

@@ -35,6 +35,24 @@ impl PetState {
         self.satiety = (self.satiety + 20).min(MAX_NEED);
     }
 
+    pub fn reward(&mut self, mood: u8) {
+        self.mood = self.mood.saturating_add(mood).min(MAX_NEED);
+    }
+
+    pub const fn snapshot(&self) -> [u8; 6] {
+        let [a, b, c, d] = self.remainder_ms.to_le_bytes();
+        [self.satiety, self.mood, a, b, c, d]
+    }
+
+    pub fn from_snapshot([satiety, mood, a, b, c, d]: [u8; 6]) -> Option<Self> {
+        let remainder_ms = u32::from_le_bytes([a, b, c, d]);
+        (satiety <= MAX_NEED && mood <= MAX_NEED && remainder_ms < NEEDS_STEP_MS).then_some(Self {
+            satiety,
+            mood,
+            remainder_ms,
+        })
+    }
+
     pub fn advance(&mut self, elapsed: ElapsedMillis) {
         let ms = elapsed.get();
         // Split before adding so even u32::MAX milliseconds can be accepted.
