@@ -649,8 +649,8 @@ fn pet<D: PixelOutput>(
         1 => kitty(out, y, blink, message),
         2 => stage_bear(out, y, blink, message),
         3 => minion(out, y, blink, message),
-        4 => park_kid(out, y, blink, message, true),
-        5 => park_kid(out, y, blink, message, false),
+        4 => cartman(out, y, blink, message),
+        5 => butters(out, y, blink, message),
         _ => {
             paint(
                 out,
@@ -721,8 +721,10 @@ fn stage_bear<D: PixelOutput>(
     blink: bool,
     message: u8,
 ) -> Result<(), D::Error> {
-    let ink = rgb(72, 48, 72);
-    let fur = rgb(149, 94, 110);
+    let ink = rgb(59, 37, 48);
+    let fur = rgb(161, 101, 71);
+    let light = rgb(195, 133, 86);
+    let muzzle = rgb(219, 164, 108);
     let vest = rgb(91, 78, 133);
     paint(
         out,
@@ -731,31 +733,57 @@ fn stage_bear<D: PixelOutput>(
             (90, y + 43, 49, 16, vest),
             (94, y + 61, 15, 6, ink),
             (122, y + 61, 15, 6, ink),
-            (107, y + 49, 16, 12, rgb(199, 157, 181)),
-            (109, y + 46, 12, 3, PEACH),
+            (98, y + 49, 34, 11, rgb(130, 107, 165)),
+            (105, y + 46, 8, 5, rgb(224, 150, 119)),
+            (117, y + 46, 8, 5, rgb(224, 150, 119)),
+            (113, y + 47, 4, 3, ink),
             (110, y + 54, 3, 3, PAPER),
             (117, y + 54, 3, 3, PAPER),
             (85, y + 6, 16, 16, ink),
             (127, y + 6, 16, 16, ink),
-            (89, y + 9, 10, 10, fur),
-            (129, y + 9, 10, 10, fur),
+            (88, y + 8, 11, 12, fur),
+            (130, y + 8, 11, 12, fur),
+            (91, y + 11, 6, 7, muzzle),
+            (132, y + 11, 6, 7, muzzle),
             (88, y + 13, 52, 36, ink),
             (92, y + 15, 44, 30, fur),
-            (96, y + 16, 36, 9, rgb(178, 123, 132)),
-            (102, y + 31, 25, 13, rgb(210, 151, 147)),
-            (110, y + 31, 9, 5, ink),
+            (96, y + 16, 36, 9, light),
+            (94, y + 20, 13, 3, ink),
+            (122, y + 20, 13, 3, ink),
+            (98, y + 32, 33, 10, muzzle),
+            (101, y + 30, 27, 10, muzzle),
+            (107, y + 30, 15, 5, ink),
+            (110, y + 31, 6, 1, rgb(126, 92, 107)),
+            (102, y + 36, 2, 2, fur),
+            (107, y + 37, 1, 1, fur),
+            (122, y + 36, 2, 2, fur),
+            (127, y + 37, 1, 1, fur),
             (97, y + 5, 35, 6, ink),
-            (103, y, 22, 8, vest),
+            (102, y - 3, 25, 11, ink),
+            (105, y - 2, 4, 9, vest),
             (104, y + 4, 21, 2, MINT),
             (143, y + 42, 7, 17, fur),
             (147, y + 35, 5, 17, ink),
             (144, y + 31, 11, 7, rgb(183, 158, 196)),
         ],
     )?;
-    for x in [98, 124] {
-        out.fill(x, y + 24, 5, if blink { 2 } else { 6 }, ink)?;
+    for x in [95, 123] {
+        if blink {
+            out.fill(x, y + 26, 11, 2, ink)?;
+        } else {
+            out.fill(x, y + 24, 11, 7, ink)?;
+            out.fill(x + 1, y + 25, 8, 5, CREAM)?;
+            out.fill(x + 4, y + 25, 4, 5, rgb(184, 123, 59))?;
+            out.fill(x + 5, y + 26, 2, 3, ink)?;
+        }
     }
-    out.fill(110, y + 39, 9, if message == 1 { 4 } else { 2 }, ink)
+    let opening = if message == 1 { 5 } else { 2 };
+    out.fill(102, y + 40, 25, opening, ink)?;
+    out.fill(104, y + 40 + opening, 21, 3, muzzle)?;
+    for x in [105, 111, 117, 123] {
+        out.fill(x, y + 40, 3, 1, PAPER)?;
+    }
+    Ok(())
 }
 
 fn minion<D: PixelOutput>(out: &mut D, y: u16, blink: bool, message: u8) -> Result<(), D::Error> {
@@ -795,73 +823,108 @@ fn minion<D: PixelOutput>(out: &mut D, y: u16, blink: bool, message: u8) -> Resu
     out.fill(108, y + 36, 13, if message == 1 { 5 } else { 2 }, ink)
 }
 
-fn park_kid<D: PixelOutput>(
-    out: &mut D,
-    y: u16,
-    blink: bool,
-    message: u8,
-    cartman: bool,
-) -> Result<(), D::Error> {
+fn cartman<D: PixelOutput>(out: &mut D, y: u16, blink: bool, message: u8) -> Result<(), D::Error> {
     let ink = rgb(71, 48, 63);
     let skin = rgb(251, 214, 178);
     let gold = rgb(250, 203, 79);
-    let (left, width, coat, mitten) = if cartman {
-        (82, 65, rgb(197, 63, 78), gold)
-    } else {
-        (90, 49, rgb(115, 188, 173), skin)
-    };
+    let teal = rgb(100, 178, 192);
     paint(
         out,
         &[
-            (left + 2, y + 38, width - 4, 23, ink),
-            (left + 5, y + 40, width - 10, 17, coat),
-            (left, y + 46, 10, 9, mitten),
-            (left + width - 10, y + 46, 10, 9, mitten),
-            (
-                left + 5,
-                y + 57,
-                width - 10,
-                6,
-                if cartman { BROWN } else { rgb(147, 162, 191) },
-            ),
-            (left + 4, y + 62, width - 8, 4, ink),
-            (left + 3, y + 15, width - 6, 22, ink),
-            (left + 7, y + 10, width - 14, 32, ink),
-            (left + 7, y + 16, width - 14, 21, skin),
-            (left + 11, y + 13, width - 22, 27, skin),
+            (84, y + 38, 61, 23, ink),
+            (87, y + 40, 55, 17, rgb(197, 63, 78)),
+            (82, y + 46, 10, 9, gold),
+            (137, y + 46, 10, 9, gold),
+            (87, y + 57, 55, 6, BROWN),
+            (86, y + 62, 57, 4, ink),
+            (85, y + 15, 59, 22, ink),
+            (89, y + 10, 51, 32, ink),
+            (89, y + 16, 51, 21, skin),
+            (93, y + 13, 43, 27, skin),
             (113, y + 43, 2, 14, ink),
+            (91, y + 6, 47, 10, teal),
+            (97, y + 2, 35, 8, teal),
+            (87, y + 13, 55, 4, gold),
+            (109, y - 4, 12, 7, gold),
+            (106, y - 1, 18, 5, gold),
+            (96, y + 31, 8, 3, PEACH),
+            (124, y + 31, 8, 3, PEACH),
         ],
     )?;
-    if cartman {
-        let teal = rgb(100, 178, 192);
-        paint(
-            out,
-            &[
-                (91, y + 6, 47, 10, teal),
-                (97, y + 2, 35, 8, teal),
-                (87, y + 13, 55, 4, gold),
-                (109, y - 4, 12, 7, gold),
-                (106, y - 1, 18, 5, gold),
-                (96, y + 31, 8, 3, PEACH),
-                (124, y + 31, 8, 3, PEACH),
-            ],
-        )?;
-    } else {
-        paint(
-            out,
-            &[
-                (101, y + 4, 27, 10, gold),
-                (106, y - 5, 6, 11, gold),
-                (111, y - 7, 6, 12, gold),
-                (117, y - 4, 5, 10, gold),
-                (121, y, 6, 7, gold),
-                (100, y + 9, 7, 9, gold),
-                (104, y + 41, 8, 5, MINT),
-                (116, y + 41, 8, 5, MINT),
-            ],
-        )?;
-    }
     little_face(out, y + 21, blink, message)
+}
+
+fn butters<D: PixelOutput>(out: &mut D, y: u16, blink: bool, message: u8) -> Result<(), D::Error> {
+    let ink = rgb(82, 57, 64);
+    let skin = rgb(255, 224, 187);
+    let hair = rgb(252, 209, 67);
+    let shirt = rgb(105, 206, 191);
+    let pants = rgb(72, 146, 113);
+    paint(
+        out,
+        &[
+            (98, y + 37, 32, 25, ink),
+            (101, y + 39, 26, 17, shirt),
+            (96, y + 43, 7, 10, shirt),
+            (126, y + 43, 7, 10, shirt),
+            (102, y + 55, 24, 8, pants),
+            (104, y + 57, 20, 3, rgb(104, 167, 133)),
+            (100, y + 62, 14, 4, ink),
+            (115, y + 62, 14, 4, ink),
+            (112, y + 40, 3, 11, rgb(61, 152, 145)),
+            (106, y + 47, 14, 5, skin),
+            (109, y + 50, 8, 4, skin),
+            (112, y + 48, 1, 4, rgb(199, 153, 127)),
+            (106, y + 6, 16, 1, ink),
+            (98, y + 7, 32, 4, ink),
+            (93, y + 11, 42, 5, ink),
+            (89, y + 16, 50, 12, ink),
+            (91, y + 28, 46, 7, ink),
+            (96, y + 35, 36, 4, ink),
+            (103, y + 39, 22, 3, ink),
+            (99, y + 9, 30, 4, skin),
+            (94, y + 13, 40, 5, skin),
+            (91, y + 18, 46, 10, skin),
+            (94, y + 28, 40, 7, skin),
+            (99, y + 35, 30, 3, skin),
+            (104, y + 38, 20, 2, skin),
+            (104, y + 4, 20, 8, hair),
+            (102, y + 1, 5, 8, hair),
+            (99, y - 2, 4, 5, hair),
+            (108, y - 4, 4, 10, hair),
+            (112, y - 7, 3, 10, hair),
+            (116, y - 3, 4, 9, hair),
+            (120, y - 1, 4, 8, hair),
+            (124, y + 1, 4, 5, hair),
+            (109, y + 6, 8, 3, rgb(255, 229, 125)),
+            (101, y + 16, 7, 2, ink),
+            (121, y + 16, 7, 2, ink),
+        ],
+    )?;
+    for x in [102, 115] {
+        if blink {
+            out.fill(x, y + 24, 10, 2, ink)?;
+        } else {
+            out.fill(x + 2, y + 19, 7, 14, PAPER)?;
+            out.fill(x, y + 21, 11, 10, PAPER)?;
+            out.fill(x + 5, y + 24, 3, 4, ink)?;
+        }
+    }
+    let mouth_y = y + 36;
+    match message {
+        1 | 7 => {
+            out.fill(110, mouth_y - 2, 8, 4, ink)?;
+            out.fill(112, mouth_y, 4, 2, PEACH)
+        }
+        2 | 9 => {
+            out.fill(110, mouth_y - 1, 7, 2, ink)?;
+            out.fill(117, mouth_y, 2, 2, ink)
+        }
+        _ => {
+            out.fill(110, mouth_y, 7, 1, ink)?;
+            out.fill(117, mouth_y - 1, 2, 1, ink)
+        }
+    }
 }
 
 fn little_face<D: PixelOutput>(
