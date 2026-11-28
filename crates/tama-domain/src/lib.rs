@@ -1,6 +1,10 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod pet;
+
+pub use pet::PetState;
+
 /// Elapsed monotonic time supplied by the application loop.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ElapsedMillis(u32);
