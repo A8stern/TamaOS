@@ -645,52 +645,241 @@ fn pet<D: PixelOutput>(
     message: u8,
 ) -> Result<(), D::Error> {
     let y = 116 + pose * 2;
-    let body = [
-        rgb(197, 131, 84),
-        PAPER,
-        rgb(167, 119, 94),
-        rgb(246, 209, 103),
-    ][kind];
-    if kind == 1 || kind == 2 {
-        out.fill(84, y - 5, 16, 18, PLUM)?;
-        out.fill(126, y - 5, 16, 18, PLUM)?;
-        out.fill(87, y - 2, 10, 14, if kind == 1 { PEACH } else { body })?;
-        out.fill(129, y - 2, 10, 14, body)?;
-    }
-    out.fill(87, y, 52, 60, PLUM)?;
-    out.fill(82, y + 6, 62, 47, PLUM)?;
-    out.fill(87, y + 7, 52, 45, body)?;
-    out.fill(92, y + 4, 42, 50, body)?;
-    out.fill(90, y + 54, 14, 10, PLUM)?;
-    out.fill(123, y + 54, 14, 10, PLUM)?;
-    if kind == 0 {
-        out.fill(94, y + 9, 3, 15, PEACH)?;
-        out.fill(128, y + 8, 2, 11, BROWN)?;
-        out.fill(129, y + 40, 3, 10, BROWN)?;
-        out.fill(143, y + 32, 16, 6, BROWN)?;
-    } else if kind == 1 {
-        out.fill(126, y + 5, 19, 9, PEACH)?;
-    } else if kind == 2 {
-        out.fill(102, y - 6, 22, 9, PLUM)?;
-        out.fill(97, y + 1, 33, 4, PLUM)?;
-    } else {
-        out.fill(88, y + 18, 50, 3, PLUM)?;
-        out.fill(102, y + 18, 24, 20, PLUM)?;
-        out.fill(105, y + 21, 18, 14, PAPER)?;
-        out.fill(110, y + 24, 7, 8, PLUM)?;
-        out.fill(89, y + 46, 48, 9, rgb(136, 166, 205))?;
-    }
-    for x in if kind == 3 { &[][..] } else { &[98, 122] } {
-        let x = *x;
-        out.fill(x, y + 24, 6, if blink { 2 } else { 9 }, PLUM)?;
-        if !blink {
-            out.fill(x + 1, y + 25, 2, 2, PAPER)?;
+    match kind {
+        1 => kitty(out, y, blink, message),
+        2 => stage_bear(out, y, blink, message),
+        3 => minion(out, y, blink, message),
+        4 => park_kid(out, y, blink, message, true),
+        5 => park_kid(out, y, blink, message, false),
+        _ => {
+            paint(
+                out,
+                &[
+                    (90, y, 48, 7, PLUM),
+                    (85, y + 7, 58, 48, PLUM),
+                    (89, y + 7, 50, 44, BROWN),
+                    (92, y + 8, 8, 36, rgb(232, 153, 94)),
+                    (133, y + 12, 4, 25, rgb(140, 75, 60)),
+                    (92, y + 52, 13, 11, PLUM),
+                    (123, y + 52, 13, 11, PLUM),
+                    (80, y + 30, 12, 8, BROWN),
+                    (141, y + 27, 12, 8, BROWN),
+                ],
+            )?;
+            little_face(out, y + 23, blink, message)
         }
     }
-    let cheek = if message == 2 || message == 9 { 7 } else { 4 };
-    out.fill(90, y + 37, 8, cheek, PEACH)?;
-    out.fill(128, y + 37, 8, cheek, PEACH)?;
-    out.fill(108, y + 39, 10, if message == 1 { 8 } else { 3 }, PLUM)
+}
+
+fn kitty<D: PixelOutput>(out: &mut D, y: u16, blink: bool, message: u8) -> Result<(), D::Error> {
+    let ink = rgb(83, 54, 70);
+    let red = rgb(211, 58, 82);
+    let dress = rgb(210, 85, 107);
+    paint(
+        out,
+        &[
+            (90, y + 40, 49, 21, ink),
+            (95, y + 42, 39, 17, dress),
+            (91, y + 47, 9, 7, PAPER),
+            (129, y + 47, 9, 7, PAPER),
+            (96, y + 60, 13, 6, ink),
+            (120, y + 60, 13, 6, ink),
+            (98, y + 59, 9, 5, PAPER),
+            (122, y + 59, 9, 5, PAPER),
+            (85, y + 3, 15, 16, ink),
+            (88, y, 9, 15, PAPER),
+            (126, y + 3, 15, 16, ink),
+            (129, y, 9, 15, PAPER),
+            (81, y + 12, 66, 29, ink),
+            (86, y + 7, 56, 39, ink),
+            (86, y + 13, 57, 24, PAPER),
+            (90, y + 10, 49, 31, PAPER),
+            (120, y + 3, 9, 11, red),
+            (132, y + 1, 11, 13, red),
+            (127, y + 5, 8, 8, rgb(166, 43, 72)),
+            (134, y + 2, 5, 3, PEACH),
+            (109, y + 32, 10, 5, rgb(240, 174, 79)),
+        ],
+    )?;
+    for x in [97, 126] {
+        out.fill(x, y + 25, 4, if blink { 2 } else { 7 }, ink)?;
+    }
+    for row in 0..3 {
+        out.fill(81 + row, y + 23 + row * 5, 8, 1, ink)?;
+        out.fill(140 - row, y + 23 + row * 5, 8, 1, ink)?;
+    }
+    if message == 1 || message == 7 {
+        out.fill(94, y + 34, 7, 3, PEACH)?;
+        out.fill(128, y + 34, 7, 3, PEACH)?;
+    }
+    Ok(())
+}
+
+fn stage_bear<D: PixelOutput>(
+    out: &mut D,
+    y: u16,
+    blink: bool,
+    message: u8,
+) -> Result<(), D::Error> {
+    let ink = rgb(72, 48, 72);
+    let fur = rgb(149, 94, 110);
+    let vest = rgb(91, 78, 133);
+    paint(
+        out,
+        &[
+            (87, y + 42, 55, 21, ink),
+            (90, y + 43, 49, 16, vest),
+            (94, y + 61, 15, 6, ink),
+            (122, y + 61, 15, 6, ink),
+            (107, y + 49, 16, 12, rgb(199, 157, 181)),
+            (109, y + 46, 12, 3, PEACH),
+            (110, y + 54, 3, 3, PAPER),
+            (117, y + 54, 3, 3, PAPER),
+            (85, y + 6, 16, 16, ink),
+            (127, y + 6, 16, 16, ink),
+            (89, y + 9, 10, 10, fur),
+            (129, y + 9, 10, 10, fur),
+            (88, y + 13, 52, 36, ink),
+            (92, y + 15, 44, 30, fur),
+            (96, y + 16, 36, 9, rgb(178, 123, 132)),
+            (102, y + 31, 25, 13, rgb(210, 151, 147)),
+            (110, y + 31, 9, 5, ink),
+            (97, y + 5, 35, 6, ink),
+            (103, y, 22, 8, vest),
+            (104, y + 4, 21, 2, MINT),
+            (143, y + 42, 7, 17, fur),
+            (147, y + 35, 5, 17, ink),
+            (144, y + 31, 11, 7, rgb(183, 158, 196)),
+        ],
+    )?;
+    for x in [98, 124] {
+        out.fill(x, y + 24, 5, if blink { 2 } else { 6 }, ink)?;
+    }
+    out.fill(110, y + 39, 9, if message == 1 { 4 } else { 2 }, ink)
+}
+
+fn minion<D: PixelOutput>(out: &mut D, y: u16, blink: bool, message: u8) -> Result<(), D::Error> {
+    let ink = rgb(61, 52, 75);
+    let yellow = rgb(244, 205, 78);
+    let denim = rgb(80, 133, 185);
+    paint(
+        out,
+        &[
+            (96, y + 1, 37, 5, ink),
+            (91, y + 5, 47, 52, ink),
+            (87, y + 12, 55, 40, ink),
+            (91, y + 11, 47, 39, yellow),
+            (95, y + 6, 39, 45, yellow),
+            (94, y + 11, 6, 31, rgb(255, 230, 138)),
+            (106, y - 3, 2, 6, ink),
+            (112, y - 5, 2, 7, ink),
+            (119, y - 3, 2, 6, ink),
+            (82, y + 35, 8, 12, yellow),
+            (139, y + 35, 8, 12, yellow),
+            (80, y + 45, 10, 7, ink),
+            (140, y + 45, 10, 7, ink),
+            (92, y + 46, 45, 11, denim),
+            (100, y + 41, 28, 15, denim),
+            (99, y + 39, 6, 8, denim),
+            (123, y + 39, 6, 8, denim),
+            (109, y + 47, 10, 5, rgb(118, 172, 205)),
+            (94, y + 56, 16, 7, ink),
+            (119, y + 56, 16, 7, ink),
+            (89, y + 19, 51, 6, ink),
+            (101, y + 13, 27, 22, ink),
+            (103, y + 15, 23, 18, rgb(153, 154, 166)),
+            (106, y + 17, 17, 14, PAPER),
+        ],
+    )?;
+    out.fill(111, y + 21, 7, if blink { 2 } else { 7 }, ink)?;
+    out.fill(108, y + 36, 13, if message == 1 { 5 } else { 2 }, ink)
+}
+
+fn park_kid<D: PixelOutput>(
+    out: &mut D,
+    y: u16,
+    blink: bool,
+    message: u8,
+    cartman: bool,
+) -> Result<(), D::Error> {
+    let ink = rgb(71, 48, 63);
+    let skin = rgb(251, 214, 178);
+    let gold = rgb(250, 203, 79);
+    let (left, width, coat, mitten) = if cartman {
+        (82, 65, rgb(197, 63, 78), gold)
+    } else {
+        (90, 49, rgb(115, 188, 173), skin)
+    };
+    paint(
+        out,
+        &[
+            (left + 2, y + 38, width - 4, 23, ink),
+            (left + 5, y + 40, width - 10, 17, coat),
+            (left, y + 46, 10, 9, mitten),
+            (left + width - 10, y + 46, 10, 9, mitten),
+            (
+                left + 5,
+                y + 57,
+                width - 10,
+                6,
+                if cartman { BROWN } else { rgb(147, 162, 191) },
+            ),
+            (left + 4, y + 62, width - 8, 4, ink),
+            (left + 3, y + 15, width - 6, 22, ink),
+            (left + 7, y + 10, width - 14, 32, ink),
+            (left + 7, y + 16, width - 14, 21, skin),
+            (left + 11, y + 13, width - 22, 27, skin),
+            (113, y + 43, 2, 14, ink),
+        ],
+    )?;
+    if cartman {
+        let teal = rgb(100, 178, 192);
+        paint(
+            out,
+            &[
+                (91, y + 6, 47, 10, teal),
+                (97, y + 2, 35, 8, teal),
+                (87, y + 13, 55, 4, gold),
+                (109, y - 4, 12, 7, gold),
+                (106, y - 1, 18, 5, gold),
+                (96, y + 31, 8, 3, PEACH),
+                (124, y + 31, 8, 3, PEACH),
+            ],
+        )?;
+    } else {
+        paint(
+            out,
+            &[
+                (101, y + 4, 27, 10, gold),
+                (106, y - 5, 6, 11, gold),
+                (111, y - 7, 6, 12, gold),
+                (117, y - 4, 5, 10, gold),
+                (121, y, 6, 7, gold),
+                (100, y + 9, 7, 9, gold),
+                (104, y + 41, 8, 5, MINT),
+                (116, y + 41, 8, 5, MINT),
+            ],
+        )?;
+    }
+    little_face(out, y + 21, blink, message)
+}
+
+fn little_face<D: PixelOutput>(
+    out: &mut D,
+    y: u16,
+    blink: bool,
+    message: u8,
+) -> Result<(), D::Error> {
+    for x in [103, 116] {
+        if blink {
+            out.fill(x, y + 4, 9, 2, PLUM)?;
+        } else {
+            out.fill(x, y, 9, 10, PAPER)?;
+            out.fill(x + 4, y + 3, 3, 4, PLUM)?;
+        }
+    }
+    let width = if message == 2 { 7 } else { 10 };
+    out.fill(109, y + 13, width, if message == 1 { 5 } else { 2 }, PLUM)
 }
 
 fn meter<D: PixelOutput>(
@@ -875,6 +1064,17 @@ mod tests {
             Confirm,
         ] {
             game.input(event);
+            draw(&game, &mut Bounds).unwrap();
+        }
+    }
+
+    #[test]
+    fn all_six_residents_fit_as_hosts_and_visitors() {
+        let mut game = Game::default();
+        for _ in 0..PETS.len() {
+            game.input(Visit);
+            draw(&game, &mut Bounds).unwrap();
+            game.input(Confirm);
             draw(&game, &mut Bounds).unwrap();
         }
     }

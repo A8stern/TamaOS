@@ -1,8 +1,19 @@
 use tama_domain::{InputEvent, PetState};
 
-pub const SAVE_LEN: usize = 36;
+const LEGACY_PETS: u8 = 4;
+const PET_SAVE_BYTES: usize = 7;
+const METADATA_START: usize = 1 + PETS.len() * PET_SAVE_BYTES;
+const CRC_START: usize = METADATA_START + 5;
+pub const SAVE_LEN: usize = CRC_START + 2;
 pub(crate) const ROOMS: [&str; 3] = ["СПАЛЬНЯ", "КУХНЯ", "ВАННАЯ"];
-pub(crate) const PETS: [&str; 4] = ["ТУНГ ТУНГ САХУР", "КОШКА МИМИ", "МИШКА БАС", "ЖЁЛТЫЙ БОБ"];
+pub(crate) const PETS: [&str; 6] = [
+    "ТУНГ ТУНГ САХУР",
+    "ХЕЛЛОУ КИТТИ",
+    "МИШКА БАС",
+    "МИНЬОН",
+    "КАРТМАН",
+    "БАТТЕРС",
+];
 pub(crate) const GAMES: [&str; 7] = [
     "РЕАКЦИЯ",
     "ЛОВИ ЕДУ",
@@ -186,6 +197,14 @@ impl Game {
                 self.room = usize::from(item);
                 self.message = 0;
                 Home
+            }
+            (Guest(pet), RotateLeft | RotateRight) => {
+                let next = rotate(pet, self.unlocked, event);
+                Guest(if usize::from(next) == self.pet {
+                    rotate(next, self.unlocked, event)
+                } else {
+                    next
+                })
             }
             (Guest(pet), Confirm) => {
                 self.pet = usize::from(pet);
@@ -512,7 +531,7 @@ impl Game {
     }
 
     pub(crate) fn hat(&self) -> bool {
-        self.room_actions & (0x10 << self.pet) != 0
+        self.pet < usize::from(LEGACY_PETS) && self.room_actions & (0x10 << self.pet) != 0
     }
 
     pub fn visit(&mut self) {
@@ -541,20 +560,25 @@ impl Game {
 
     pub fn snapshot(&self) -> [u8; SAVE_LEN] {
         let mut bytes = [0; SAVE_LEN];
-        bytes[0] = 3;
-        for (i, pet) in self.pets.iter().enumerate() {
-            bytes[1 + i * 7..8 + i * 7].copy_from_slice(&pet.snapshot());
+        bytes[0] = 4;
+        for (encoded, pet) in bytes[1..METADATA_START]
+            .as_chunks_mut::<PET_SAVE_BYTES>()
+            .0
+            .iter_mut()
+            .zip(&self.pets)
+        {
+            *encoded = pet.snapshot();
         }
-        bytes[29..34].copy_from_slice(&self.save_metadata());
-        let crc = crc16(&bytes[..34]);
-        bytes[34..].copy_from_slice(&crc.to_le_bytes());
+        bytes[METADATA_START..CRC_START].copy_from_slice(&self.save_metadata());
+        let crc = crc16(&bytes[..CRC_START]);
+        bytes[CRC_START..].copy_from_slice(&crc.to_le_bytes());
         bytes
     }
 
     /// Persistent progress excluding the continuously changing timer remainder.
-    pub fn save_checkpoint(&self) -> [u8; 17] {
-        let mut checkpoint = [0; 17];
-        for (needs, pet) in checkpoint[..12]
+    pub fn save_checkpoint(&self) -> [u8; PETS.len() * 3 + 5] {
+        let mut checkpoint = [0; PETS.len() * 3 + 5];
+        for (needs, pet) in checkpoint[..PETS.len() * 3]
             .as_chunks_mut::<3>()
             .0
             .iter_mut()
@@ -562,7 +586,7 @@ impl Game {
         {
             *needs = [pet.satiety(), pet.mood(), pet.cleanliness()];
         }
-        checkpoint[12..].copy_from_slice(&self.save_metadata());
+        checkpoint[PETS.len() * 3..].copy_from_slice(&self.save_metadata());
         checkpoint
     }
 
@@ -577,7 +601,7 @@ impl Game {
     }
 
     pub fn restore(bytes: &[u8]) -> Option<Self> {
-        if !matches!(bytes.len(), 24 | 31 | SAVE_LEN) {
+        if !matches!(bytes.len(), 24 | 31 | 36 | SAVE_LEN) {
             return None;
         }
         let [payload @ .., a, b] = bytes else {
@@ -594,7 +618,7 @@ impl Game {
             }
             [2, snapshots @ .., active, room, stickers, room_actions]
                 if snapshots.len() == 24
-                    && usize::from(*active) < PETS.len()
+                    && *active < LEGACY_PETS
                     && *room < 6
                     && *stickers <= 31
                     && room_actions & !0xf5 == 0
@@ -607,13 +631,17 @@ impl Game {
                     *room,
                     *stickers,
                     *room_actions,
-                    PETS.len() as u8,
+                    LEGACY_PETS,
                 )
             }
-            [3, snapshots @ .., active, room, stickers, room_actions, unlocked]
-                if snapshots.len() == 28
+            [version @ (3 | 4), snapshots @ .., active, room, stickers, room_actions, unlocked]
+                if ((*version == 3
+                    && snapshots.len() == usize::from(LEGACY_PETS) * PET_SAVE_BYTES
+                    && *unlocked <= LEGACY_PETS)
+                    || (*version == 4
+                        && snapshots.len() == PETS.len() * PET_SAVE_BYTES
+                        && usize::from(*unlocked) <= PETS.len()))
                     && *active < *unlocked
-                    && usize::from(*unlocked) <= PETS.len()
                     && usize::from(*room) < ROOMS.len()
                     && *stickers <= 31
                     && room_actions & !0xf5 == 0
@@ -631,8 +659,12 @@ impl Game {
             _ => return None,
         };
         let mut game = Self::default();
-        if payload[0] == 3 {
-            for (pet, snapshot) in game.pets.iter_mut().zip(snapshots.as_chunks::<7>().0) {
+        if payload[0] >= 3 {
+            for (pet, snapshot) in game
+                .pets
+                .iter_mut()
+                .zip(snapshots.as_chunks::<PET_SAVE_BYTES>().0)
+            {
                 *pet = PetState::from_snapshot(*snapshot)?;
             }
         } else {
@@ -861,6 +893,49 @@ mod tests {
             Game::restore(&game.snapshot()).unwrap().snapshot(),
             game.snapshot()
         );
+    }
+
+    #[test]
+    fn four_resident_save_migrates_without_unlocking_the_new_pair() {
+        let mut old = [0; 36];
+        old[0] = 3;
+        for pet in old[1..29].as_chunks_mut::<7>().0 {
+            *pet = PetState::default().snapshot();
+        }
+        old[22..25].copy_from_slice(&[71, 63, 52]);
+        old[29..34].copy_from_slice(&[3, 2, 0, 0, 4]);
+        let crc = crc16(&old[..34]);
+        old[34..].copy_from_slice(&crc.to_le_bytes());
+        let mut game = Game::restore(&old).unwrap();
+        assert_eq!((game.pet, game.room, game.unlocked), (3, BATH, 4));
+        assert_eq!(game.needs().snapshot()[..3], [71, 63, 52]);
+        game.visit();
+        assert!(matches!(game.screen, Screen::Guest(4)));
+        game.input(Confirm);
+        game.visit();
+        assert!(matches!(game.screen, Screen::Guest(5)));
+        game.input(Confirm);
+        assert_eq!(Game::restore(&game.snapshot()).unwrap().pet, 5);
+        assert_eq!(game.pets[3].snapshot()[..3], [71, 63, 52]);
+    }
+
+    #[test]
+    fn guest_selector_wraps_and_skips_the_host() {
+        let mut game = Game {
+            pet: 2,
+            unlocked: 6,
+            ..Game::default()
+        };
+        game.visit();
+        assert!(matches!(game.screen, Screen::Guest(3)));
+        game.input(RotateLeft);
+        assert!(matches!(game.screen, Screen::Guest(1)));
+        for _ in 0..2 {
+            game.input(RotateLeft);
+        }
+        assert!(matches!(game.screen, Screen::Guest(5)));
+        game.input(Confirm);
+        assert_eq!(game.pet, 5);
     }
 
     #[test]

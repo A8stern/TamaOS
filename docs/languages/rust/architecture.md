@@ -38,3 +38,7 @@ The approved Mac-first slice adds `tama-ui` for deterministic navigation, mini-g
 ### Design MVP clearance
 
 `aligned` via `$tamaos-architecture` and `$tamaos-rust-architect` against the existing project architecture and the accepted gameplay in [game design](../../game-design.md) and [visual design](../../design.md). `tama-domain` owns cleanliness, feeding and time. `tama-ui` owns hidden navigation, autonomous visual poses, room and guest selection, and bounded mini-games. Version 3 of the existing snapshot envelope adds cleanliness and guest unlocks while validating and migrating both earlier formats. Input stays semantic; native keyboard and physical mapping stay in adapters. Assets and composition remain allocation-free on the portable path. No new platform or storage backend is selected. Verify input transitions, old-save migration, three-room care loop, bounded games, host presentation and Xtensa compilation.
+
+### Six-resident clearance
+
+`aligned` via `$tamaos-architecture` and `$tamaos-rust-architect`. Extend the fixed portable roster and its existing guest selector. Save v4 appends two pet slots while keeping the first four IDs and migrating v1–v3 without granting extra unlocks. Sprites use the existing rectangle output and bounded rendering. Test every ID in the host and guest positions, select each resident, and round-trip legacy and current saves. No dependency, hardware contract, or storage backend change.
