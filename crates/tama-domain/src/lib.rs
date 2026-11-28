@@ -26,5 +26,8 @@ pub enum InputEvent {
     RotateRight,
     Confirm,
     Back,
+    OpenCare,
+    OpenRooms,
+    Visit,
     Tick(ElapsedMillis),
 }

@@ -18,7 +18,7 @@ const SAVE_INTERVAL: Duration = Duration::from_secs(60);
 
 #[derive(Default)]
 struct Keys {
-    held: [bool; 4],
+    held: [bool; 8],
     events: Vec<InputEvent>,
 }
 
@@ -33,6 +33,10 @@ impl InputCallback for Keyboard {
             Key::Right => (1, InputEvent::RotateRight),
             Key::Enter => (2, InputEvent::Confirm),
             Key::Escape => (3, InputEvent::Back),
+            Key::Key1 => (4, InputEvent::Back),
+            Key::Key2 => (5, InputEvent::OpenCare),
+            Key::Key3 => (6, InputEvent::OpenRooms),
+            Key::V => (7, InputEvent::Visit),
             _ => return,
         };
         let mut keys = self.0.borrow_mut();
@@ -227,6 +231,7 @@ mod tests {
                 io::ErrorKind::WouldBlock
             );
             let mut game = load(&path)?;
+            game.input(InputEvent::OpenCare);
             game.input(InputEvent::Confirm);
             save(&path, &game.snapshot())?;
             assert_eq!(load(&path)?.snapshot(), game.snapshot());

@@ -1,38 +1,33 @@
 use tama_domain::{InputEvent, PetState};
 
-pub const SAVE_LEN: usize = 31;
-pub(crate) const ROOMS: [&str; 6] = ["СПАЛЬНЯ", "КУХНЯ", "САД", "МАСТЕРСКАЯ", "АРКАДА", "ЧЕРДАК"];
+pub const SAVE_LEN: usize = 36;
+pub(crate) const ROOMS: [&str; 3] = ["СПАЛЬНЯ", "КУХНЯ", "ВАННАЯ"];
 pub(crate) const PETS: [&str; 4] = ["ТУНГ ТУНГ САХУР", "КОШКА МИМИ", "МИШКА БАС", "ЖЁЛТЫЙ БОБ"];
 pub(crate) const GAMES: [&str; 7] = [
     "РЕАКЦИЯ",
     "ЛОВИ ЕДУ",
-    "ВАЙБКОД",
+    "ЗМЕЙКА",
     "СТУЧИ В РИТМ",
     "ТИШЕ, МИШКА",
-    "НОЧНАЯ ДОСТАВКА",
+    "САМОЛЁТИК",
     "ПОВАР САХУР",
 ];
-pub(crate) const SHELF: [&str; 5] = [
-    "ОНО ЗАПУСТИЛОСЬ",
-    "ЧИСТАЯ ПОБЕДА",
-    "МОРКОВЬ С ГЛАЗАМИ",
-    "КЛЮЧ ОТ ЧЕРДАКА",
-    "Я СЫТ!",
-];
-pub(crate) const ROOM_ACTIONS: [&str; 6] =
-    ["НОЧНИК", "РЕЦЕПТ", "ПОЛИТЬ", "ТЕРМИНАЛ", "ИГРАТЬ", "СУНДУК"];
 const FIRST_GAME: u8 = 1;
 const WIN: u8 = 2;
-const CARROT: u8 = 4;
 const ATTIC: u8 = 8;
 const FULL: u8 = 16;
+pub(crate) const BATH: usize = 2;
+pub(crate) const SNAKE_SIDE: u8 = 10;
+const MIN_PLAY_SATIETY: u8 = 20;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Screen {
     Home,
+    Actions(u8),
+    Care(u8),
     Menu(u8),
     Rooms(u8),
-    Collection,
+    Guest(u8),
     Reaction {
         clock: u32,
         signal: u32,
@@ -43,10 +38,13 @@ pub(crate) enum Screen {
         item: u8,
         score: u8,
     },
-    Code {
-        choice: u8,
-        round: u8,
-        score: u8,
+    Snake {
+        body: [u8; 8],
+        len: u8,
+        direction: u8,
+        queued: u8,
+        food: u8,
+        remaining: u32,
     },
     Rhythm {
         clock: u32,
@@ -80,15 +78,14 @@ pub struct Game {
     pets: [PetState; PETS.len()],
     pub(crate) pet: usize,
     pub(crate) room: usize,
-    pub(crate) selection: u8,
     pub(crate) screen: Screen,
     pub(crate) clock: u32,
     pub(crate) message: u8,
     message_ms: u32,
-    pub(crate) stickers: u8,
-    pub(crate) room_actions: u8,
+    stickers: u8,
+    room_actions: u8,
+    unlocked: u8,
     fed_full: u8,
-    secret: u8,
 }
 
 impl Default for Game {
@@ -97,15 +94,14 @@ impl Default for Game {
             pets: [PetState::default(); PETS.len()],
             pet: 0,
             room: 0,
-            selection: 0,
             screen: Screen::Home,
             clock: 0,
             message: 0,
             message_ms: 0,
             stickers: 0,
             room_actions: 0,
+            unlocked: 1,
             fed_full: 0,
-            secret: 0,
         }
     }
 }
@@ -119,7 +115,7 @@ impl Game {
         use InputEvent::*;
         use Screen::*;
         if let Tick(ms) = event {
-            for pet in &mut self.pets {
+            for pet in &mut self.pets[..usize::from(self.unlocked)] {
                 pet.advance(ms);
             }
             self.clock = self.clock.wrapping_add(ms.get());
@@ -132,12 +128,31 @@ impl Game {
             self.screen = Home;
             return;
         }
+        if event == OpenCare {
+            self.screen = Care(0);
+            return;
+        }
+        if event == OpenRooms {
+            self.screen = Rooms(self.room as u8);
+            return;
+        }
+        if event == Visit {
+            self.visit();
+            return;
+        }
         self.screen = match (self.screen, event) {
-            (Home, RotateLeft | RotateRight) => {
-                self.selection = rotate(self.selection, 6, event);
+            (Home, RotateLeft | RotateRight | Confirm) => Actions(0),
+            (Actions(item), RotateLeft | RotateRight) => Actions(rotate(item, 3, event)),
+            (Actions(0), Confirm) => Care(0),
+            (Actions(1) | Menu(_), Confirm) if self.needs().satiety() <= MIN_PLAY_SATIETY => {
+                self.message = 2;
+                self.message_ms = 1_750;
                 Home
             }
-            (Home, Confirm) => match self.selection {
+            (Actions(1), Confirm) => Menu(0),
+            (Actions(_), Confirm) => Rooms(self.room as u8),
+            (Care(item), RotateLeft | RotateRight) => Care(rotate(item, 3, event)),
+            (Care(item), Confirm) => match item {
                 0 => {
                     self.message = if self.needs().satiety() == 100 {
                         self.fed_full = self.fed_full.saturating_add(1);
@@ -155,35 +170,26 @@ impl Game {
                     self.pets[self.pet].feed();
                     Home
                 }
-                1 => Menu(0),
-                2 => {
-                    self.secret = 0;
-                    Rooms(self.room as u8)
-                }
-                3 => {
-                    self.pet = (self.pet + 1) % PETS.len();
-                    self.fed_full = 0;
-                    self.message = 0;
+                1 => {
+                    self.room = BATH;
+                    self.pets[self.pet].wash();
+                    self.message = 7;
+                    self.message_ms = 1_750;
                     Home
                 }
-                4 => Collection,
-                _ => self.interact(),
+                _ => Home,
             },
             (Rooms(item), RotateLeft | RotateRight) => {
-                let pattern = [RotateLeft, RotateLeft, RotateRight, RotateRight];
-                self.secret = if event == pattern[usize::from(self.secret)] {
-                    self.secret + 1
-                } else {
-                    u8::from(event == RotateLeft)
-                };
-                if self.secret == 4 {
-                    self.secret = 0;
-                    self.stickers |= ATTIC;
-                }
-                Rooms(rotate(item, self.room_count(), event))
+                Rooms(rotate(item, ROOMS.len() as u8, event))
             }
             (Rooms(item), Confirm) => {
                 self.room = usize::from(item);
+                self.message = 0;
+                Home
+            }
+            (Guest(pet), Confirm) => {
+                self.pet = usize::from(pet);
+                self.fed_full = 0;
                 self.message = 0;
                 Home
             }
@@ -198,10 +204,13 @@ impl Game {
                 item: 1,
                 score: 0,
             },
-            (Menu(2), Confirm) => Code {
-                choice: 0,
-                round: 0,
-                score: 0,
+            (Menu(2), Confirm) => Snake {
+                body: [54, 53, 52, 0, 0, 0, 0, 0],
+                len: 3,
+                direction: 1,
+                queued: 1,
+                food: 57,
+                remaining: 240,
             },
             (Menu(3), Confirm) => Rhythm {
                 clock: 0,
@@ -278,34 +287,70 @@ impl Game {
                 }
             }
             (
-                Code {
-                    choice,
-                    round,
-                    score,
+                Snake {
+                    body,
+                    len,
+                    direction,
+                    queued: _,
+                    food,
+                    remaining,
                 },
                 RotateLeft | RotateRight,
-            ) => Code {
-                choice: rotate(choice, 3, event),
-                round,
-                score,
+            ) => Snake {
+                body,
+                len,
+                direction,
+                queued: rotate(direction, 4, event),
+                food,
+                remaining,
             },
             (
-                Code {
-                    choice,
-                    round,
-                    score,
+                Snake {
+                    mut body,
+                    mut len,
+                    mut direction,
+                    queued,
+                    mut food,
+                    mut remaining,
                 },
-                Confirm,
+                Tick(ms),
             ) => {
-                let score = score + u8::from(choice == [1, 2, 0][usize::from(round)]);
-                if round == 2 {
-                    self.finish(score >= 2, score)
-                } else {
-                    Code {
-                        choice: 0,
-                        round: round + 1,
-                        score,
+                let mut elapsed = ms.get();
+                while elapsed >= remaining {
+                    elapsed -= remaining;
+                    remaining = 240;
+                    direction = queued;
+                    let Some(head) = snake_next(body[0], direction) else {
+                        self.screen = self.finish(false, len - 3);
+                        return;
+                    };
+                    let ate = head == food;
+                    let occupied = usize::from(len - u8::from(!ate));
+                    if body[..occupied].contains(&head) {
+                        self.screen = self.finish(false, len - 3);
+                        return;
                     }
+                    len += u8::from(ate);
+                    body.copy_within(..usize::from(len - 1), 1);
+                    body[0] = head;
+                    if usize::from(len) == body.len() {
+                        self.screen = self.finish(true, len - 3);
+                        return;
+                    }
+                    if ate {
+                        food = (0..100)
+                            .map(|step| (food + 37 + step) % 100)
+                            .find(|cell| !body[..usize::from(len)].contains(cell))
+                            .unwrap_or(0);
+                    }
+                }
+                Snake {
+                    body,
+                    len,
+                    direction,
+                    queued,
+                    food,
+                    remaining: remaining - elapsed,
                 }
             }
             (Rhythm { clock, hit, score }, Tick(ms)) => {
@@ -461,146 +506,162 @@ impl Game {
                     }
                 }
             }
-            (Collection, Confirm) => {
-                if self.stickers & WIN != 0 {
-                    self.room_actions ^= 0x10 << self.pet;
-                }
-                Collection
-            }
             (Result { .. }, Confirm) => Home,
             (current, _) => current,
         };
-    }
-
-    pub(crate) fn room_count(&self) -> u8 {
-        if self.stickers & ATTIC == 0 {
-            5
-        } else {
-            ROOMS.len() as u8
-        }
     }
 
     pub(crate) fn hat(&self) -> bool {
         self.room_actions & (0x10 << self.pet) != 0
     }
 
-    pub(crate) fn hat_unlocked(&self) -> bool {
-        self.stickers & WIN != 0
+    pub fn visit(&mut self) {
+        let visitor = if usize::from(self.unlocked) < PETS.len() {
+            let visitor = self.unlocked;
+            self.unlocked += 1;
+            visitor
+        } else {
+            (self.pet as u8 + 1) % self.unlocked
+        };
+        self.screen = Screen::Guest(visitor);
     }
 
-    fn interact(&mut self) -> Screen {
-        use Screen::*;
-        match self.room {
-            0 => self.room_actions ^= 1,
-            1 => {
-                return Recipe {
-                    clock: 0,
-                    choice: 0,
-                    round: 0,
-                    score: 0,
-                    order: (self.clock % 3) as u8,
-                }
-            }
-            2 => {
-                self.room_actions |= 4;
-                self.stickers |= CARROT;
-                self.message = 5;
-                self.message_ms = 2_500;
-            }
-            3 => {
-                return Code {
-                    choice: 0,
-                    round: 0,
-                    score: 0,
-                }
-            }
-            4 => return Menu(0),
-            _ => {
-                self.message = 6;
-                self.message_ms = 2_500;
-            }
-        }
-        Home
+    pub(crate) fn scene_event(&self) -> bool {
+        self.clock >= 60_000 && self.clock % 60_000 < 2_400
     }
 
     fn finish(&mut self, won: bool, score: u8) -> Screen {
-        self.stickers |= FIRST_GAME;
         if won {
-            self.stickers |= WIN;
             self.pets[self.pet].reward(15);
+        } else if score != 0 {
+            self.pets[self.pet].reward(5);
         }
         Screen::Result { won, score }
     }
 
     pub fn snapshot(&self) -> [u8; SAVE_LEN] {
         let mut bytes = [0; SAVE_LEN];
-        bytes[0] = 2;
+        bytes[0] = 3;
         for (i, pet) in self.pets.iter().enumerate() {
-            bytes[1 + i * 6..7 + i * 6].copy_from_slice(&pet.snapshot());
+            bytes[1 + i * 7..8 + i * 7].copy_from_slice(&pet.snapshot());
         }
-        bytes[25] = self.pet as u8;
-        bytes[26] = self.room as u8;
-        bytes[27] = self.stickers;
-        bytes[28] = self.room_actions;
-        let crc = crc16(&bytes[..29]);
-        bytes[29..].copy_from_slice(&crc.to_le_bytes());
+        bytes[29..34].copy_from_slice(&self.save_metadata());
+        let crc = crc16(&bytes[..34]);
+        bytes[34..].copy_from_slice(&crc.to_le_bytes());
         bytes
     }
 
     /// Persistent progress excluding the continuously changing timer remainder.
-    pub fn save_checkpoint(&self) -> [u8; 12] {
-        let mut checkpoint = [0; 12];
-        for (needs, pet) in checkpoint[..8]
-            .as_chunks_mut::<2>()
+    pub fn save_checkpoint(&self) -> [u8; 17] {
+        let mut checkpoint = [0; 17];
+        for (needs, pet) in checkpoint[..12]
+            .as_chunks_mut::<3>()
             .0
             .iter_mut()
             .zip(&self.pets)
         {
-            *needs = [pet.satiety(), pet.mood()];
+            *needs = [pet.satiety(), pet.mood(), pet.cleanliness()];
         }
-        checkpoint[8..].copy_from_slice(&[
+        checkpoint[12..].copy_from_slice(&self.save_metadata());
+        checkpoint
+    }
+
+    fn save_metadata(&self) -> [u8; 5] {
+        [
             self.pet as u8,
             self.room as u8,
             self.stickers,
             self.room_actions,
-        ]);
-        checkpoint
+            self.unlocked,
+        ]
     }
 
     pub fn restore(bytes: &[u8]) -> Option<Self> {
-        let (snapshots, active, room, stickers, room_actions) = match bytes {
-            [1, snapshots @ .., active, room, stickers, a, b]
-                if snapshots.len() == 18
-                    && *active < 3
-                    && *room < 4
-                    && *stickers <= FIRST_GAME
-                    && crc16(&bytes[..22]) == u16::from_le_bytes([*a, *b]) =>
+        if !matches!(bytes.len(), 24 | 31 | SAVE_LEN) {
+            return None;
+        }
+        let [payload @ .., a, b] = bytes else {
+            return None;
+        };
+        if crc16(payload) != u16::from_le_bytes([*a, *b]) {
+            return None;
+        }
+        let (snapshots, active, room, stickers, room_actions, unlocked) = match payload {
+            [1, snapshots @ .., active, room, stickers]
+                if snapshots.len() == 18 && *active < 3 && *room < 4 && *stickers <= FIRST_GAME =>
             {
-                (snapshots, *active, *room, *stickers, 0)
+                (snapshots, *active, *room, *stickers, 0, 3)
             }
-            [2, snapshots @ .., active, room, stickers, room_actions, a, b]
+            [2, snapshots @ .., active, room, stickers, room_actions]
                 if snapshots.len() == 24
                     && usize::from(*active) < PETS.len()
-                    && usize::from(*room) < ROOMS.len()
+                    && *room < 6
                     && *stickers <= 31
                     && room_actions & !0xf5 == 0
                     && (room_actions & 0xf0 == 0 || stickers & WIN != 0)
-                    && (*room < 5 || stickers & ATTIC != 0)
-                    && crc16(&bytes[..29]) == u16::from_le_bytes([*a, *b]) =>
+                    && (*room < 5 || stickers & ATTIC != 0) =>
             {
-                (snapshots, *active, *room, *stickers, *room_actions)
+                (
+                    snapshots,
+                    *active,
+                    *room,
+                    *stickers,
+                    *room_actions,
+                    PETS.len() as u8,
+                )
+            }
+            [3, snapshots @ .., active, room, stickers, room_actions, unlocked]
+                if snapshots.len() == 28
+                    && *active < *unlocked
+                    && usize::from(*unlocked) <= PETS.len()
+                    && usize::from(*room) < ROOMS.len()
+                    && *stickers <= 31
+                    && room_actions & !0xf5 == 0
+                    && (room_actions & 0xf0 == 0 || stickers & WIN != 0) =>
+            {
+                (
+                    snapshots,
+                    *active,
+                    *room,
+                    *stickers,
+                    *room_actions,
+                    *unlocked,
+                )
             }
             _ => return None,
         };
         let mut game = Self::default();
-        for (pet, snapshot) in game.pets.iter_mut().zip(snapshots.as_chunks::<6>().0) {
-            *pet = PetState::from_snapshot(*snapshot)?;
+        if payload[0] == 3 {
+            for (pet, snapshot) in game.pets.iter_mut().zip(snapshots.as_chunks::<7>().0) {
+                *pet = PetState::from_snapshot(*snapshot)?;
+            }
+        } else {
+            for (pet, snapshot) in game.pets.iter_mut().zip(snapshots.as_chunks::<6>().0) {
+                *pet = PetState::from_legacy_snapshot(*snapshot)?;
+            }
         }
         game.pet = usize::from(active);
-        game.room = usize::from(room);
+        game.room = if payload[0] < 3 && room >= 2 {
+            0
+        } else {
+            usize::from(room)
+        };
         game.stickers = stickers;
         game.room_actions = room_actions;
+        game.unlocked = unlocked;
         Some(game)
+    }
+}
+
+fn snake_next(cell: u8, direction: u8) -> Option<u8> {
+    let x = cell % SNAKE_SIDE;
+    let y = cell / SNAKE_SIDE;
+    match direction {
+        0 if y > 0 => Some(cell - SNAKE_SIDE),
+        1 if x < SNAKE_SIDE - 1 => Some(cell + 1),
+        2 if y < SNAKE_SIDE - 1 => Some(cell + SNAKE_SIDE),
+        3 if x > 0 => Some(cell - 1),
+        _ => None,
     }
 }
 
@@ -646,15 +707,19 @@ mod tests {
     #[test]
     fn care_and_neighbor_state_survive_reload() {
         let mut game = Game::default();
+        game.input(Tick(ElapsedMillis::new(15 * 60_000)));
+        game.input(OpenCare);
         game.input(Confirm);
-        for _ in 0..3 {
-            game.input(RotateRight);
-        }
+        game.input(Visit);
         game.input(Confirm);
         assert_eq!(game.needs().satiety(), 80);
+        assert_eq!(game.needs().cleanliness(), 80);
         let mut saved = game.snapshot();
         let loaded = Game::restore(&saved).unwrap();
-        assert_eq!((loaded.pet, loaded.pets[0].satiety()), (1, 100));
+        assert_eq!(
+            (loaded.pet, loaded.pets[0].satiety(), loaded.unlocked),
+            (1, 98, 2)
+        );
         saved[2] ^= 1;
         assert!(Game::restore(&saved).is_none());
     }
@@ -663,34 +728,33 @@ mod tests {
     fn mini_game_rewards_only_on_completion() {
         let mut game = Game::default();
         game.input(RotateRight);
+        assert!(matches!(game.screen, Screen::Actions(0)));
+        game.input(RotateRight);
         game.input(Confirm);
         game.input(Confirm);
         game.input(Tick(ElapsedMillis::new(1_200)));
         game.input(Confirm);
         assert_eq!(game.needs().mood(), 95);
-        assert_eq!(game.stickers, FIRST_GAME | WIN);
+        assert_eq!(game.stickers, 0);
         game.input(Confirm);
         assert_eq!(game.needs().mood(), 95);
         assert!(game.screen == Screen::Home);
     }
 
     #[test]
-    fn room_secret_and_stickers_are_persistent() {
-        let mut game = Game {
-            selection: 2,
-            ..Game::default()
-        };
+    fn washing_and_room_selection_survive_reloading() {
+        let mut game = Game::default();
+        game.input(OpenRooms);
+        game.input(RotateLeft);
         game.input(Confirm);
-        assert_eq!(game.room_count(), 5);
-        for event in [RotateLeft, RotateLeft, RotateRight, RotateRight] {
-            game.input(event);
-        }
-        assert_eq!(game.room_count(), 6);
-        game.screen = Screen::Rooms(5);
+        assert_eq!(game.room, BATH);
+        assert_eq!(game.needs().cleanliness(), 80);
+        game.input(OpenCare);
+        game.input(RotateRight);
         game.input(Confirm);
         let loaded = Game::restore(&game.snapshot()).unwrap();
-        assert_eq!(loaded.room, 5);
-        assert_eq!(loaded.stickers, ATTIC);
+        assert_eq!(loaded.room, BATH);
+        assert_eq!(loaded.needs().cleanliness(), 100);
     }
 
     #[test]
@@ -704,9 +768,10 @@ mod tests {
         let loaded = Game::restore(&old).unwrap();
         assert_eq!(
             (loaded.pet, loaded.room, loaded.stickers),
-            (2, 3, FIRST_GAME)
+            (2, 0, FIRST_GAME)
         );
         assert_eq!(loaded.pets[0].satiety(), 100);
+        assert_eq!(loaded.pets[0].cleanliness(), 80);
         assert_eq!(loaded.pets[3].snapshot(), PetState::default().snapshot());
     }
 
@@ -724,18 +789,16 @@ mod tests {
 
         game.screen = Screen::Menu(2);
         game.input(Confirm);
-        for event in [RotateRight, Confirm, RotateLeft, Confirm, Confirm] {
-            game.input(event);
-        }
-        assert!(matches!(
-            game.screen,
-            Screen::Result {
-                won: true,
-                score: 3
-            }
-        ));
+        game.input(Tick(ElapsedMillis::new(720)));
+        assert!(matches!(game.screen, Screen::Snake { len: 4, .. }));
+        game.input(RotateLeft);
+        game.input(Tick(ElapsedMillis::new(u32::MAX)));
+        assert!(matches!(game.screen, Screen::Result { score: 1, .. }));
 
-        game.screen = Screen::Menu(3);
+        let mut game = Game {
+            screen: Screen::Menu(3),
+            ..Game::default()
+        };
         game.input(Confirm);
         game.input(Tick(ElapsedMillis::new(600)));
         for _ in 0..8 {
@@ -750,6 +813,54 @@ mod tests {
                 score: 8
             }
         ));
+    }
+
+    #[test]
+    fn hunger_blocks_games_but_never_blocks_feeding() {
+        let mut game = Game::default();
+        game.input(Tick(ElapsedMillis::new(29 * 15 * 60_000)));
+        for event in [RotateRight, RotateRight, Confirm] {
+            game.input(event);
+        }
+        assert!(matches!(game.screen, Screen::Menu(0)));
+        game.input(Tick(ElapsedMillis::new(15 * 60_000)));
+        game.input(Confirm);
+        assert!(game.screen == Screen::Home && game.message == 2);
+        for event in [RotateRight, RotateRight, Confirm] {
+            game.input(event);
+        }
+        assert!(game.screen == Screen::Home);
+        game.input(OpenCare);
+        game.input(Confirm);
+        for event in [RotateRight, RotateRight, Confirm] {
+            game.input(event);
+        }
+        assert!(matches!(game.screen, Screen::Menu(0)));
+    }
+
+    #[test]
+    fn legacy_attic_save_preserves_pets_and_decorations() {
+        let mut old = [0; 31];
+        old[0] = 2;
+        old[19..21].copy_from_slice(&[73, 92]);
+        old[25..29].copy_from_slice(&[3, 5, ATTIC | WIN, 0x80]);
+        let crc = crc16(&old[..29]);
+        old[29..].copy_from_slice(&crc.to_le_bytes());
+        let game = Game::restore(&old).unwrap();
+        assert_eq!((game.pet, game.room, game.unlocked), (3, 0, 4));
+        assert_eq!(
+            (
+                game.needs().satiety(),
+                game.needs().mood(),
+                game.needs().cleanliness()
+            ),
+            (73, 92, 80)
+        );
+        assert!(game.hat());
+        assert_eq!(
+            Game::restore(&game.snapshot()).unwrap().snapshot(),
+            game.snapshot()
+        );
     }
 
     #[test]
@@ -773,6 +884,16 @@ mod tests {
 
         game.screen = Screen::Menu(5);
         game.input(Confirm);
+        game.input(RotateLeft);
+        game.input(Tick(ElapsedMillis::new(900)));
+        assert!(matches!(
+            game.screen,
+            Screen::Delivery {
+                lane: 1,
+                collisions: 0,
+                ..
+            }
+        ));
         game.input(Tick(ElapsedMillis::new(7_200)));
         assert!(matches!(game.screen, Screen::Result { .. }));
 

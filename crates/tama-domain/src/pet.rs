@@ -9,6 +9,7 @@ const START_NEED: u8 = 80;
 pub struct PetState {
     satiety: u8,
     mood: u8,
+    cleanliness: u8,
     remainder_ms: u32,
 }
 
@@ -17,6 +18,7 @@ impl Default for PetState {
         Self {
             satiety: START_NEED,
             mood: START_NEED,
+            cleanliness: START_NEED,
             remainder_ms: 0,
         }
     }
@@ -31,6 +33,14 @@ impl PetState {
         self.mood
     }
 
+    pub const fn cleanliness(&self) -> u8 {
+        self.cleanliness
+    }
+
+    pub fn wash(&mut self) {
+        self.cleanliness = self.cleanliness.saturating_add(30).min(MAX_NEED);
+    }
+
     pub fn feed(&mut self) {
         self.satiety = (self.satiety + 20).min(MAX_NEED);
     }
@@ -39,18 +49,27 @@ impl PetState {
         self.mood = self.mood.saturating_add(mood).min(MAX_NEED);
     }
 
-    pub const fn snapshot(&self) -> [u8; 6] {
+    pub const fn snapshot(&self) -> [u8; 7] {
         let [a, b, c, d] = self.remainder_ms.to_le_bytes();
-        [self.satiety, self.mood, a, b, c, d]
+        [self.satiety, self.mood, self.cleanliness, a, b, c, d]
     }
 
-    pub fn from_snapshot([satiety, mood, a, b, c, d]: [u8; 6]) -> Option<Self> {
+    pub fn from_snapshot([satiety, mood, cleanliness, a, b, c, d]: [u8; 7]) -> Option<Self> {
         let remainder_ms = u32::from_le_bytes([a, b, c, d]);
-        (satiety <= MAX_NEED && mood <= MAX_NEED && remainder_ms < NEEDS_STEP_MS).then_some(Self {
-            satiety,
-            mood,
-            remainder_ms,
-        })
+        (satiety <= MAX_NEED
+            && mood <= MAX_NEED
+            && cleanliness <= MAX_NEED
+            && remainder_ms < NEEDS_STEP_MS)
+            .then_some(Self {
+                satiety,
+                mood,
+                cleanliness,
+                remainder_ms,
+            })
+    }
+
+    pub fn from_legacy_snapshot([satiety, mood, a, b, c, d]: [u8; 6]) -> Option<Self> {
+        Self::from_snapshot([satiety, mood, START_NEED, a, b, c, d])
     }
 
     pub fn advance(&mut self, elapsed: ElapsedMillis) {
@@ -63,6 +82,7 @@ impl PetState {
         let bounded_steps = steps.min(u32::from(MAX_NEED)) as u8;
         self.satiety = self.satiety.saturating_sub(2 * bounded_steps);
         self.mood = self.mood.saturating_sub(bounded_steps);
+        self.cleanliness = self.cleanliness.saturating_sub(bounded_steps);
     }
 }
 
@@ -101,5 +121,18 @@ mod tests {
         assert_eq!((pet.satiety(), pet.mood()), (98, 79));
         pet.feed();
         assert_eq!((pet.satiety(), pet.mood()), (100, 79));
+    }
+
+    #[test]
+    fn cleanliness_ages_and_washing_only_changes_cleanliness() {
+        let mut pet = PetState::default();
+        pet.advance(ElapsedMillis::new(NEEDS_STEP_MS));
+        assert_eq!(pet.cleanliness(), 79);
+        pet.wash();
+        assert_eq!(
+            (pet.satiety(), pet.cleanliness(), pet.mood()),
+            (78, 100, 79)
+        );
+        assert_eq!(PetState::from_snapshot(pet.snapshot()), Some(pet));
     }
 }
