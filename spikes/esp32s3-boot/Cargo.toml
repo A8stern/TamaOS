@@ -1,0 +1,23 @@
+[package]
+name = "tama-esp32s3-boot"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+publish = false
+
+[workspace]
+
+[dependencies]
+# Board initialization and ESP32-S3 entry point for the boot probe.
+esp-hal = { version = "~1.2.2", features = ["esp32s3"] }
+# Provides the application descriptor required by the bootloader.
+esp-bootloader-esp-idf = { version = "0.6.0", features = ["esp32s3"] }
+# Serial output and the probe's panic handler.
+esp-println = { version = "0.18.0", features = ["esp32s3"] }
+esp-backtrace = { version = "0.20.0", features = ["esp32s3", "panic-handler", "println"] }
+tama-ui = { path = "../../crates/tama-ui" }
+
+[profile.release]
+codegen-units = 1
+lto = "fat"
+opt-level = "s"

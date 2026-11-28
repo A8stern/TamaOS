@@ -1,0 +1,881 @@
+use crate::game::{delivery_lane, recipe_ingredient, Game, Screen, GAMES, PETS, ROOMS, SNAKE_SIDE};
+
+pub const WIDTH: u16 = 240;
+pub const HEIGHT: u16 = 320;
+
+pub trait PixelOutput {
+    type Error;
+    fn fill(&mut self, x: u16, y: u16, w: u16, h: u16, rgb565: u16) -> Result<(), Self::Error>;
+}
+
+const fn rgb(r: u16, g: u16, b: u16) -> u16 {
+    ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3)
+}
+const CREAM: u16 = rgb(255, 240, 232);
+const PLUM: u16 = rgb(59, 46, 66);
+const MINT: u16 = rgb(201, 224, 194);
+const PEACH: u16 = rgb(248, 210, 200);
+const PAPER: u16 = rgb(255, 250, 237);
+const DUST: u16 = rgb(237, 219, 203);
+const BROWN: u16 = rgb(173, 103, 71);
+
+pub fn draw<D: PixelOutput>(game: &Game, out: &mut D) -> Result<(), D::Error> {
+    if !matches!(
+        game.screen,
+        Screen::Home | Screen::Actions(_) | Screen::Guest(_)
+    ) {
+        out.fill(0, 0, WIDTH, HEIGHT, CREAM)?;
+    }
+    match game.screen {
+        Screen::Home => home(game, out),
+        Screen::Actions(item) => {
+            home(game, out)?;
+            action_row(out, ["УХОД", "ИГРЫ", "КОМНАТЫ"], item)
+        }
+        Screen::Care(item) => {
+            label(out, "УХОД", 15, 26, 3, PLUM)?;
+            label(out, PETS[game.pet], 15, 59, 2, PLUM)?;
+            meter(out, "СЫТОСТЬ", game.needs().satiety(), 106, PEACH)?;
+            meter(out, "ЧИСТОТА", game.needs().cleanliness(), 155, MINT)?;
+            meter(
+                out,
+                "НАСТРОЕНИЕ",
+                game.needs().mood(),
+                204,
+                rgb(235, 170, 166),
+            )?;
+            action_row(out, ["КОРМИТЬ", "УМЫТЬ", "НАЗАД"], item)
+        }
+        Screen::Guest(guest) => {
+            bedroom(out)?;
+            if game.pet == 0 {
+                hero(out, 0, false, 1)?;
+            } else {
+                pet(&mut LargePet(out), game.pet, 0, false, 1)?;
+            }
+            pet(&mut GuestPet(out), usize::from(guest), 0, false, 1)?;
+            label(out, "ГОСТЬ", 16, 24, 2, PLUM)?;
+            label(out, PETS[usize::from(guest)], 16, 48, 2, PLUM)?;
+            button(out, "ПОСЕЛИТЬ", 45, 274, 150, true)
+        }
+        Screen::Menu(item) => {
+            label(out, "ИГРАТЬ", 16, 63, 3, PLUM)?;
+            for (i, name) in GAMES.iter().enumerate() {
+                let y = 88 + i as u16 * 29;
+                panel(
+                    out,
+                    16,
+                    y,
+                    208,
+                    25,
+                    if i == usize::from(item) { PEACH } else { PAPER },
+                )?;
+                label(out, name, 26, y + 5, 2, PLUM)?;
+            }
+            label(out, "ESC  НАЗАД", 16, 301, 1, PLUM)
+        }
+        Screen::Rooms(item) => {
+            label(out, "КОМНАТЫ", 16, 57, 2, PLUM)?;
+            for (i, name) in ROOMS.iter().enumerate() {
+                button(
+                    out,
+                    name,
+                    16,
+                    79 + i as u16 * 35,
+                    208,
+                    i == usize::from(item),
+                )?;
+            }
+            label(out, "< >  ДВЕРЬ    ENTER", 16, 300, 1, PLUM)
+        }
+        Screen::Reaction { clock, signal } => {
+            let ready = clock >= signal;
+            out.fill(16, 78, 208, 181, if ready { MINT } else { DUST })?;
+            label(out, if ready { "ЖМИ!" } else { "ЖДИ..." }, 56, 134, 4, PLUM)?;
+            label(out, "ENTER", 85, 209, 2, PLUM)
+        }
+        Screen::Catch {
+            clock,
+            lane,
+            item,
+            score,
+        } => {
+            out.fill(16, 62, 208, 212, MINT)?;
+            label(out, "ЛОВИ ЕДУ", 30, 78, 2, PLUM)?;
+            number(out, score, 180, 78)?;
+            for i in 0..5 {
+                out.fill(33 + i * 38, 108, 2, 141, CREAM)?;
+            }
+            let x = 37 + u16::from(item) * 38;
+            let y = 110 + (clock % 800 / 6) as u16;
+            out.fill(x, y, 12, 12, BROWN)?;
+            out.fill(x + 2, y + 2, 8, 8, PEACH)?;
+            out.fill(30 + u16::from(lane) * 38, 247, 26, 9, PLUM)?;
+            label(out, "< >  ДВИГАЙ", 16, 291, 2, PLUM)
+        }
+        Screen::Snake {
+            body, len, food, ..
+        } => {
+            label(out, "ЗМЕЙКА", 24, 40, 3, PLUM)?;
+            out.fill(20, 78, 200, 200, MINT)?;
+            for (index, cell) in body[..usize::from(len)].iter().enumerate() {
+                let x = 20 + 20 * u16::from(cell % SNAKE_SIDE);
+                let y = 78 + 20 * u16::from(cell / SNAKE_SIDE);
+                out.fill(x + 1, y + 1, 18, 18, if index == 0 { PLUM } else { BROWN })?;
+                if index == 0 {
+                    out.fill(x + 5, y + 5, 3, 3, PAPER)?;
+                }
+            }
+            let x = 20 + 20 * u16::from(food % SNAKE_SIDE);
+            let y = 78 + 20 * u16::from(food / SNAKE_SIDE);
+            out.fill(x + 5, y + 5, 10, 10, PAPER)?;
+            out.fill(x + 7, y + 7, 6, 6, BROWN)?;
+            label(out, "< >  ПОВОРОТ", 16, 293, 2, PLUM)
+        }
+        Screen::Rhythm { clock, score, .. } => {
+            out.fill(15, 79, 210, 176, PLUM)?;
+            label(out, "СТУЧИ В РИТМ", 39, 102, 2, PAPER)?;
+            let phase = clock % 750;
+            out.fill(30, 141, 180, 46, if phase >= 540 { MINT } else { DUST })?;
+            label(
+                out,
+                if phase >= 540 { "ЖМИ!" } else { "ЖДИ..." },
+                65,
+                152,
+                3,
+                PLUM,
+            )?;
+            out.fill(34, 196, 172, 4, DUST)?;
+            let width = (phase * 172 / 750) as u16;
+            if width > 0 {
+                out.fill(34, 196, width, 4, PEACH)?;
+            }
+            number(out, score, 110, 219)?;
+            label(out, "ENTER  В РИТМ", 21, 287, 2, PLUM)
+        }
+        Screen::Sneak { clock, steps, .. } => {
+            let asleep = clock % 1_300 < 750;
+            out.fill(15, 68, 210, 204, if asleep { MINT } else { PEACH })?;
+            label(out, "ТИШЕ, МИШКА", 36, 85, 2, PLUM)?;
+            pet(out, 2, 0, asleep, 0)?;
+            label(
+                out,
+                if asleep {
+                    "СПИТ"
+                } else {
+                    "СМОТРИТ!"
+                },
+                60,
+                194,
+                2,
+                PLUM,
+            )?;
+            for i in 0..4 {
+                out.fill(
+                    66 + i * 27,
+                    224,
+                    15,
+                    8,
+                    if i < u16::from(steps) { BROWN } else { PAPER },
+                )?;
+            }
+            label(out, "ENTER  ШАГ", 25, 288, 2, PLUM)
+        }
+        Screen::Delivery {
+            clock,
+            lane,
+            collisions,
+        } => {
+            out.fill(15, 63, 210, 208, PLUM)?;
+            label(out, "САМОЛЁТИК", 28, 77, 2, CREAM)?;
+            for i in 0..4 {
+                out.fill(57 + i * 38, 110, 1, 140, DUST)?;
+            }
+            let x = 28 + u16::from(delivery_lane(clock / 900)) * 38;
+            let y = 107 + (clock % 900 / 7) as u16;
+            out.fill(x, y, 20, 14, PEACH)?;
+            label(out, "!", x + 7, y + 3, 1, PLUM)?;
+            let courier = 29 + u16::from(lane) * 38;
+            for (i, width) in [2, 6, 10, 14, 18].into_iter().enumerate() {
+                out.fill(
+                    courier + (18 - width) / 2,
+                    241 + i as u16 * 2,
+                    width,
+                    2,
+                    PAPER,
+                )?;
+            }
+            out.fill(courier + 8, 251, 2, 4, PEACH)?;
+            label(out, "< >  УВОРОТ", 16, 291, 2, PLUM)?;
+            number(out, 8 - collisions, 207, 291)
+        }
+        Screen::Recipe {
+            clock,
+            choice,
+            round,
+            order,
+            ..
+        } => {
+            let ingredients = ["СЫР", "ЛУК", "РИС"];
+            out.fill(15, 64, 210, 208, PEACH)?;
+            label(out, "ПОВАР САХУР", 34, 82, 2, PLUM)?;
+            if clock < 1_600 {
+                label(out, "ЗАПОМНИ РЕЦЕПТ", 24, 120, 2, PLUM)?;
+                for i in 0..3 {
+                    let name = ingredients[usize::from(recipe_ingredient(order, i))];
+                    label(out, name, 31 + u16::from(i) * 63, 164, 2, PLUM)?;
+                }
+            } else {
+                label(out, "ЧТО КЛАДЁМ?", 34, 114, 2, PLUM)?;
+                number(out, round + 1, 196, 114)?;
+                for (i, name) in ingredients.iter().enumerate() {
+                    button(
+                        out,
+                        name,
+                        30,
+                        139 + i as u16 * 37,
+                        173,
+                        i == usize::from(choice),
+                    )?;
+                }
+            }
+            label(out, "ESC  НАЗАД", 16, 291, 2, PLUM)
+        }
+        Screen::Result { won, score } => {
+            out.fill(15, 83, 210, 162, if won { MINT } else { PEACH })?;
+            label(out, if won { "УРА!" } else { "ОЙ!" }, 69, 105, 4, PLUM)?;
+            label(
+                out,
+                if won {
+                    "ОНО РАБОТАЕТ"
+                } else {
+                    "ЕЩЁ РАЗ?"
+                },
+                36,
+                163,
+                2,
+                PLUM,
+            )?;
+            number(out, score, 111, 200)?;
+            label(out, "ENTER  ДОМОЙ", 16, 288, 2, PLUM)
+        }
+    }
+}
+
+fn home<D: PixelOutput>(game: &Game, out: &mut D) -> Result<(), D::Error> {
+    match game.room {
+        0 => bedroom(out)?,
+        1 => kitchen(out)?,
+        _ => bathroom(out)?,
+    }
+    let phase = game.clock % 60_000;
+    let acting = game.screen == Screen::Home && game.scene_event();
+    let jumping =
+        acting && game.room == 0 && (game.clock / 60_000).is_multiple_of(2) && phase < 800;
+    let sleeping = acting && game.room == 0 && !(game.clock / 60_000).is_multiple_of(2);
+    let bounce = if jumping {
+        [0, 6, 13, 19, 22, 19, 13, 6][usize::from((phase / 100 % 8) as u8)]
+    } else {
+        0
+    };
+    let blink = sleeping || game.clock % 4_600 >= 4_480;
+    let emotion = if game.message != 0 {
+        game.message
+    } else if acting && game.room == 1 {
+        1
+    } else if acting && game.room == 2 {
+        7
+    } else if bounce != 0 {
+        1
+    } else {
+        0
+    };
+    out.fill(68, 249, 112, 6, rgb(163, 104, 111))?;
+    out.fill(79, 255, 92, 3, rgb(175, 116, 119))?;
+    if game.pet == 0 && jumping && (250..550).contains(&phase) {
+        hero(&mut FlippedPet(out), bounce, false, 1)?;
+    } else if game.pet == 0 {
+        hero(out, bounce, blink, emotion)?;
+    } else {
+        pet(&mut LargePet(out), game.pet, 0, blink, emotion)?;
+    }
+    if game.hat() && !jumping {
+        out.fill(103, 92, 34, 8, PLUM)?;
+        out.fill(108, 82, 24, 10, MINT)?;
+    }
+    if sleeping {
+        paint(
+            out,
+            &[
+                (154, 132, 9, 5, CREAM),
+                (164, 123, 12, 6, CREAM),
+                (179, 112, 15, 7, CREAM),
+            ],
+        )?;
+    } else if acting && game.room == 1 {
+        paint(
+            out,
+            &[
+                (175, 146, 21, 8, rgb(238, 177, 117)),
+                (173, 153, 25, 4, MINT),
+                (175, 157, 21, 5, BROWN),
+            ],
+        )?;
+    }
+    if emotion == 7 {
+        for (x, y, s) in [(64, 142, 8), (171, 166, 10), (159, 113, 7), (59, 184, 5)] {
+            out.fill(x, y, s, s, PAPER)?;
+            out.fill(x + 2, y + 2, 2, 2, MINT)?;
+        }
+    }
+    Ok(())
+}
+
+type Layer = (u16, u16, u16, u16, u16);
+
+fn paint<D: PixelOutput>(out: &mut D, layers: &[Layer]) -> Result<(), D::Error> {
+    for &(x, y, w, h, color) in layers {
+        out.fill(x, y, w, h, color)?;
+    }
+    Ok(())
+}
+
+fn walls<D: PixelOutput>(out: &mut D, main: u16, side: u16, floor: u16) -> Result<(), D::Error> {
+    out.fill(0, 0, WIDTH, HEIGHT, main)?;
+    for row in 0..46u16 {
+        let y = row * 4;
+        let boundary = 182 + row / 2;
+        out.fill(boundary, y, WIDTH - boundary, 4, side)?;
+    }
+    for row in 0..22u16 {
+        let y = 171 + row;
+        let x = 94u16.saturating_sub(row * 5);
+        out.fill(x, y, WIDTH - x, 1, floor)?;
+    }
+    out.fill(0, 193, WIDTH, 127, floor)?;
+    for (x, y, w) in [
+        (10, 205, 84),
+        (154, 215, 86),
+        (35, 228, 155),
+        (1, 267, 96),
+        (138, 277, 84),
+        (20, 302, 101),
+        (165, 307, 75),
+    ] {
+        out.fill(x, y, w, 1, rgb(226, 166, 151))?;
+    }
+    Ok(())
+}
+
+fn bedroom<D: PixelOutput>(out: &mut D) -> Result<(), D::Error> {
+    walls(out, PEACH, rgb(232, 173, 173), rgb(246, 192, 169))?;
+    paint(
+        out,
+        &[
+            (26, 20, 74, 62, rgb(168, 105, 108)),
+            (29, 23, 68, 53, PAPER),
+            (35, 28, 54, 43, rgb(168, 191, 197)),
+            (36, 45, 52, 23, rgb(200, 208, 200)),
+            (57, 29, 3, 43, CREAM),
+            (34, 48, 56, 3, CREAM),
+            (22, 18, 82, 4, BROWN),
+            (29, 23, 13, 59, rgb(205, 137, 143)),
+            (32, 23, 3, 53, PEACH),
+            (83, 23, 15, 59, rgb(205, 137, 143)),
+            (89, 23, 3, 53, PEACH),
+            (27, 82, 74, 4, rgb(188, 123, 115)),
+            (117, 31, 32, 29, BROWN),
+            (120, 34, 26, 23, CREAM),
+            (127, 39, 5, 10, MINT),
+            (132, 44, 7, 6, PEACH),
+            (15, 128, 14, 74, rgb(166, 98, 83)),
+            (21, 121, 71, 45, BROWN),
+            (27, 132, 69, 31, PAPER),
+            (29, 135, 35, 19, CREAM),
+            (10, 158, 86, 34, rgb(182, 111, 120)),
+            (16, 156, 86, 29, rgb(224, 157, 158)),
+            (12, 185, 92, 12, rgb(166, 98, 83)),
+            (14, 196, 7, 11, BROWN),
+            (91, 196, 7, 11, BROWN),
+            (172, 151, 48, 45, rgb(179, 114, 96)),
+            (167, 149, 57, 6, rgb(157, 94, 81)),
+            (176, 162, 38, 15, rgb(216, 148, 129)),
+            (191, 168, 7, 3, CREAM),
+            (178, 120, 4, 30, BROWN),
+            (169, 110, 22, 16, rgb(246, 211, 145)),
+            (172, 105, 16, 7, CREAM),
+            (193, 139, 12, 9, PAPER),
+            (206, 141, 4, 4, PAPER),
+            (181, 188, 35, 3, BROWN),
+            (9, 214, 27, 6, rgb(170, 115, 133)),
+            (8, 221, 30, 5, PAPER),
+            (11, 227, 26, 5, rgb(166, 155, 166)),
+            (205, 219, 18, 16, BROWN),
+            (210, 198, 6, 22, rgb(114, 145, 113)),
+            (199, 201, 12, 7, MINT),
+            (217, 195, 12, 8, MINT),
+            (29, 240, 169, 38, rgb(221, 146, 154)),
+            (21, 247, 185, 24, rgb(221, 146, 154)),
+            (29, 251, 169, 15, rgb(235, 171, 171)),
+            (43, 273, 20, 8, rgb(158, 114, 137)),
+            (65, 277, 21, 8, rgb(158, 114, 137)),
+            (47, 273, 13, 4, CREAM),
+            (69, 277, 13, 4, CREAM),
+            (177, 282, 25, 3, PAPER),
+            (184, 279, 13, 4, PAPER),
+            (195, 277, 7, 4, PAPER),
+        ],
+    )?;
+    for row in 0..2 {
+        for col in 0..5 {
+            let shade = [CREAM, PEACH, MINT][usize::from((row + col) % 3)];
+            out.fill(18 + 15 * col, 160 + 11 * row, 13, 9, shade)?;
+        }
+    }
+    Ok(())
+}
+
+fn kitchen<D: PixelOutput>(out: &mut D) -> Result<(), D::Error> {
+    walls(
+        out,
+        rgb(248, 219, 162),
+        rgb(235, 188, 142),
+        rgb(237, 179, 150),
+    )?;
+    paint(
+        out,
+        &[
+            (16, 31, 71, 60, BROWN),
+            (19, 34, 65, 54, rgb(181, 202, 185)),
+            (49, 34, 4, 55, CREAM),
+            (20, 58, 62, 4, CREAM),
+            (21, 93, 68, 7, PEACH),
+            (22, 107, 17, 15, BROWN),
+            (28, 98, 5, 12, MINT),
+            (119, 60, 104, 7, BROWN),
+            (126, 46, 15, 14, PAPER),
+            (150, 49, 14, 11, MINT),
+            (188, 43, 18, 17, PEACH),
+            (117, 131, 106, 51, rgb(172, 113, 84)),
+            (113, 126, 115, 9, PAPER),
+            (128, 141, 34, 29, rgb(221, 154, 113)),
+            (177, 141, 38, 29, rgb(221, 154, 113)),
+            (140, 147, 10, 3, CREAM),
+            (191, 147, 10, 3, CREAM),
+            (187, 102, 24, 23, rgb(170, 135, 143)),
+            (190, 99, 17, 5, PAPER),
+            (14, 168, 45, 26, rgb(181, 120, 97)),
+            (11, 163, 56, 7, PEACH),
+            (24, 155, 24, 7, CREAM),
+            (29, 150, 14, 6, rgb(224, 147, 109)),
+            (29, 246, 170, 29, rgb(234, 161, 149)),
+            (21, 254, 186, 15, rgb(234, 161, 149)),
+            (27, 267, 176, 4, CREAM),
+        ],
+    )
+}
+
+fn bathroom<D: PixelOutput>(out: &mut D) -> Result<(), D::Error> {
+    walls(
+        out,
+        rgb(197, 223, 209),
+        rgb(166, 206, 188),
+        rgb(209, 225, 210),
+    )?;
+    for y in (14..166).step_by(20) {
+        out.fill(0, y, 174, 1, CREAM)?;
+    }
+    for x in (10..174).step_by(22) {
+        out.fill(x, 15, 1, 150, CREAM)?;
+    }
+    paint(
+        out,
+        &[
+            (26, 29, 47, 55, rgb(138, 172, 166)),
+            (29, 32, 41, 49, rgb(188, 219, 218)),
+            (35, 39, 7, 30, CREAM),
+            (23, 121, 61, 10, PAPER),
+            (31, 131, 44, 20, rgb(171, 201, 193)),
+            (46, 151, 13, 39, CREAM),
+            (50, 108, 8, 13, rgb(149, 160, 166)),
+            (56, 108, 12, 4, rgb(149, 160, 166)),
+            (162, 69, 53, 4, BROWN),
+            (174, 73, 29, 42, PEACH),
+            (174, 100, 29, 4, PAPER),
+            (150, 165, 77, 34, rgb(159, 193, 185)),
+            (145, 159, 87, 11, PAPER),
+            (155, 158, 65, 6, rgb(173, 210, 210)),
+            (166, 146, 9, 12, rgb(240, 177, 121)),
+            (175, 150, 5, 4, BROWN),
+            (26, 244, 172, 33, PEACH),
+            (36, 249, 151, 23, rgb(241, 184, 175)),
+        ],
+    )
+}
+
+fn action_row<D: PixelOutput>(out: &mut D, labels: [&str; 3], active: u8) -> Result<(), D::Error> {
+    for (i, title) in labels.into_iter().enumerate() {
+        let x = 9 + i as u16 * 75;
+        panel(out, x, 280, 72, 31, PLUM)?;
+        out.fill(
+            x + 2,
+            282,
+            67,
+            26,
+            if i == usize::from(active) {
+                rgb(237, 162, 150)
+            } else {
+                CREAM
+            },
+        )?;
+        let offset = (72 - title.chars().count() as u16 * 6) / 2;
+        label(out, title, x + offset, 291, 1, PLUM)?;
+    }
+    Ok(())
+}
+
+fn hero<D: PixelOutput>(out: &mut D, rise: u16, blink: bool, emotion: u8) -> Result<(), D::Error> {
+    let y = 96 - rise;
+    let bark = rgb(109, 61, 62);
+    let shade = rgb(156, 86, 64);
+    let wood = rgb(204, 127, 77);
+    let light = rgb(237, 167, 105);
+    let grain = rgb(184, 104, 70);
+    paint(
+        out,
+        &[
+            (92, y, 62, 5, bark),
+            (83, y + 5, 79, 8, bark),
+            (77, y + 13, 92, 103, bark),
+            (83, y + 116, 79, 8, bark),
+            (91, y + 123, 17, 26, bark),
+            (137, y + 123, 17, 26, bark),
+            (85, y + 145, 26, 7, bark),
+            (135, y + 145, 26, 7, bark),
+            (64, y + 69, 15, 20, bark),
+            (58, y + 85, 18, 13, bark),
+            (168, y + 62, 15, 21, bark),
+            (179, y + 52, 11, 15, bark),
+            (81, y + 13, 83, 100, shade),
+            (90, y + 11, 62, 105, wood),
+            (92, y + 6, 59, 11, light),
+            (86, y + 11, 69, 11, light),
+            (95, y + 9, 49, 3, grain),
+            (99, y + 15, 39, 3, grain),
+            (106, y + 13, 15, 3, grain),
+            (86, y + 28, 6, 48, light),
+            (91, y + 23, 7, 21, light),
+            (90, y + 79, 6, 22, light),
+            (150, y + 27, 5, 77, grain),
+            (155, y + 21, 4, 60, shade),
+            (111, y + 24, 3, 17, grain),
+            (118, y + 97, 4, 18, grain),
+            (126, y + 100, 3, 13, light),
+            (103, y + 91, 3, 24, grain),
+            (100, y + 102, 3, 9, light),
+            (141, y + 86, 3, 22, light),
+            (144, y + 103, 3, 10, grain),
+            (95, y + 125, 9, 19, wood),
+            (140, y + 125, 9, 19, shade),
+            (86, y + 147, 22, 3, shade),
+            (138, y + 147, 21, 3, shade),
+            (65, y + 75, 9, 15, wood),
+            (62, y + 88, 11, 7, light),
+            (171, y + 65, 8, 14, wood),
+            (181, y + 55, 6, 9, light),
+        ],
+    )?;
+    for x in [96, 129] {
+        let annoyed = emotion == 2 || emotion == 9;
+        let eyebrow_y = if annoyed && x == 96 { y + 45 } else { y + 42 };
+        out.fill(x, eyebrow_y, 16, 4, bark)?;
+        if blink {
+            out.fill(x, y + 60, 16, 3, bark)?;
+        } else {
+            out.fill(x, y + 53, 18, 22, bark)?;
+            out.fill(x + 2, y + 56, 14, 16, CREAM)?;
+            out.fill(x + 5, y + 56, 8, 15, PLUM)?;
+            out.fill(x + 6, y + 57, 4, 4, PAPER)?;
+        }
+    }
+    out.fill(88, y + 78, 12, 5, rgb(229, 131, 124))?;
+    out.fill(143, y + 78, 12, 5, rgb(229, 131, 124))?;
+    if emotion == 1 || emotion == 7 {
+        out.fill(111, y + 83, 22, 10, bark)?;
+        out.fill(114, y + 83, 15, 3, CREAM)?;
+        out.fill(117, y + 90, 11, 3, PEACH)?;
+    } else {
+        out.fill(114, y + 86, 16, 4, bark)?;
+        let edge = if emotion == 2 { y + 89 } else { y + 83 };
+        out.fill(111, edge, 3, 4, bark)?;
+        out.fill(130, edge, 3, 4, bark)?;
+    }
+    Ok(())
+}
+
+struct LargePet<'a, D>(&'a mut D);
+impl<D: PixelOutput> PixelOutput for LargePet<'_, D> {
+    type Error = D::Error;
+    fn fill(&mut self, x: u16, y: u16, w: u16, h: u16, color: u16) -> Result<(), Self::Error> {
+        self.0.fill(x * 2 - 108, y * 2 - 132, w * 2, h * 2, color)
+    }
+}
+
+struct FlippedPet<'a, D>(&'a mut D);
+impl<D: PixelOutput> PixelOutput for FlippedPet<'_, D> {
+    type Error = D::Error;
+    fn fill(&mut self, x: u16, y: u16, w: u16, h: u16, color: u16) -> Result<(), Self::Error> {
+        self.0.fill(WIDTH - x - w, HEIGHT - y - h, w, h, color)
+    }
+}
+
+struct GuestPet<'a, D>(&'a mut D);
+impl<D: PixelOutput> PixelOutput for GuestPet<'_, D> {
+    type Error = D::Error;
+    fn fill(&mut self, x: u16, y: u16, w: u16, h: u16, color: u16) -> Result<(), Self::Error> {
+        self.0.fill(x + 69, y + 56, w, h, color)
+    }
+}
+
+fn pet<D: PixelOutput>(
+    out: &mut D,
+    kind: usize,
+    pose: u16,
+    blink: bool,
+    message: u8,
+) -> Result<(), D::Error> {
+    let y = 116 + pose * 2;
+    let body = [
+        rgb(197, 131, 84),
+        PAPER,
+        rgb(167, 119, 94),
+        rgb(246, 209, 103),
+    ][kind];
+    if kind == 1 || kind == 2 {
+        out.fill(84, y - 5, 16, 18, PLUM)?;
+        out.fill(126, y - 5, 16, 18, PLUM)?;
+        out.fill(87, y - 2, 10, 14, if kind == 1 { PEACH } else { body })?;
+        out.fill(129, y - 2, 10, 14, body)?;
+    }
+    out.fill(87, y, 52, 60, PLUM)?;
+    out.fill(82, y + 6, 62, 47, PLUM)?;
+    out.fill(87, y + 7, 52, 45, body)?;
+    out.fill(92, y + 4, 42, 50, body)?;
+    out.fill(90, y + 54, 14, 10, PLUM)?;
+    out.fill(123, y + 54, 14, 10, PLUM)?;
+    if kind == 0 {
+        out.fill(94, y + 9, 3, 15, PEACH)?;
+        out.fill(128, y + 8, 2, 11, BROWN)?;
+        out.fill(129, y + 40, 3, 10, BROWN)?;
+        out.fill(143, y + 32, 16, 6, BROWN)?;
+    } else if kind == 1 {
+        out.fill(126, y + 5, 19, 9, PEACH)?;
+    } else if kind == 2 {
+        out.fill(102, y - 6, 22, 9, PLUM)?;
+        out.fill(97, y + 1, 33, 4, PLUM)?;
+    } else {
+        out.fill(88, y + 18, 50, 3, PLUM)?;
+        out.fill(102, y + 18, 24, 20, PLUM)?;
+        out.fill(105, y + 21, 18, 14, PAPER)?;
+        out.fill(110, y + 24, 7, 8, PLUM)?;
+        out.fill(89, y + 46, 48, 9, rgb(136, 166, 205))?;
+    }
+    for x in if kind == 3 { &[][..] } else { &[98, 122] } {
+        let x = *x;
+        out.fill(x, y + 24, 6, if blink { 2 } else { 9 }, PLUM)?;
+        if !blink {
+            out.fill(x + 1, y + 25, 2, 2, PAPER)?;
+        }
+    }
+    let cheek = if message == 2 || message == 9 { 7 } else { 4 };
+    out.fill(90, y + 37, 8, cheek, PEACH)?;
+    out.fill(128, y + 37, 8, cheek, PEACH)?;
+    out.fill(108, y + 39, 10, if message == 1 { 8 } else { 3 }, PLUM)
+}
+
+fn meter<D: PixelOutput>(
+    out: &mut D,
+    title: &str,
+    value: u8,
+    y: u16,
+    color: u16,
+) -> Result<(), D::Error> {
+    label(out, title, 15, y, 2, PLUM)?;
+    out.fill(15, y + 18, 174, 12, DUST)?;
+    let fill = 170 * u16::from(value) / 100;
+    if fill > 0 {
+        out.fill(17, y + 20, fill, 8, color)?;
+    }
+    number(out, value, 194, y + 17)
+}
+
+fn number<D: PixelOutput>(out: &mut D, value: u8, x: u16, y: u16) -> Result<(), D::Error> {
+    let bytes = [
+        b'0' + value / 100,
+        b'0' + (value / 10) % 10,
+        b'0' + value % 10,
+    ];
+    let offset = if value >= 100 {
+        0
+    } else if value >= 10 {
+        1
+    } else {
+        2
+    };
+    for (i, byte) in bytes[offset..].iter().enumerate() {
+        glyph(out, char::from(*byte), x + i as u16 * 12, y, 2, PLUM)?;
+    }
+    Ok(())
+}
+
+fn button<D: PixelOutput>(
+    out: &mut D,
+    title: &str,
+    x: u16,
+    y: u16,
+    w: u16,
+    selected: bool,
+) -> Result<(), D::Error> {
+    panel(out, x, y, w, 33, if selected { PEACH } else { PAPER })?;
+    label(out, title, x + 10, y + 9, 2, PLUM)
+}
+
+fn panel<D: PixelOutput>(
+    out: &mut D,
+    x: u16,
+    y: u16,
+    w: u16,
+    h: u16,
+    color: u16,
+) -> Result<(), D::Error> {
+    out.fill(x + 3, y + 2, w - 3, h, PLUM)?;
+    out.fill(x, y + 3, w - 2, h - 6, color)?;
+    out.fill(x + 3, y, w - 8, h, color)
+}
+
+fn label<D: PixelOutput>(
+    out: &mut D,
+    text: &str,
+    x: u16,
+    y: u16,
+    scale: u16,
+    color: u16,
+) -> Result<(), D::Error> {
+    for (i, ch) in text.chars().enumerate() {
+        glyph(out, ch, x + i as u16 * 6 * scale, y, scale, color)?;
+    }
+    Ok(())
+}
+
+fn glyph<D: PixelOutput>(
+    out: &mut D,
+    ch: char,
+    x: u16,
+    y: u16,
+    scale: u16,
+    color: u16,
+) -> Result<(), D::Error> {
+    let rows = match ch {
+        'А' | 'A' => [14, 17, 17, 31, 17, 17, 17],
+        'Б' => [31, 16, 16, 30, 17, 17, 30],
+        'В' => [30, 17, 17, 30, 17, 17, 30],
+        'Г' => [31, 16, 16, 16, 16, 16, 16],
+        'Д' => [6, 10, 10, 10, 10, 31, 17],
+        'Е' | 'E' => [31, 16, 16, 30, 16, 16, 31],
+        'Ё' => [10, 0, 31, 16, 30, 16, 31],
+        'Ж' => [21, 21, 14, 4, 14, 21, 21],
+        'З' => [14, 17, 1, 6, 1, 17, 14],
+        'И' => [17, 17, 19, 21, 25, 17, 17],
+        'Й' => [10, 4, 17, 19, 21, 25, 17],
+        'К' => [17, 18, 20, 24, 20, 18, 17],
+        'Л' => [7, 9, 17, 17, 17, 17, 17],
+        'М' | 'M' => [17, 27, 21, 21, 17, 17, 17],
+        'Н' => [17, 17, 17, 31, 17, 17, 17],
+        'О' | 'O' => [14, 17, 17, 17, 17, 17, 14],
+        'П' => [31, 17, 17, 17, 17, 17, 17],
+        'Р' => [30, 17, 17, 30, 16, 16, 16],
+        'С' | 'C' => [14, 17, 16, 16, 16, 17, 14],
+        'Т' | 'T' => [31, 4, 4, 4, 4, 4, 4],
+        'У' => [17, 17, 17, 15, 1, 17, 14],
+        'Х' => [17, 17, 10, 4, 10, 17, 17],
+        'Ц' => [18, 18, 18, 18, 18, 31, 1],
+        'Ч' => [17, 17, 17, 15, 1, 1, 1],
+        'Ш' => [21, 21, 21, 21, 21, 21, 31],
+        'Щ' => [21, 21, 21, 21, 21, 31, 1],
+        'Ъ' => [24, 8, 8, 14, 9, 9, 14],
+        'Ы' => [17, 17, 17, 25, 21, 21, 25],
+        'Ь' => [16, 16, 16, 30, 17, 17, 30],
+        'Ю' => [18, 21, 21, 29, 21, 21, 18],
+        'Я' => [15, 17, 17, 15, 5, 9, 17],
+        'S' => [15, 16, 16, 14, 1, 1, 30],
+        'N' => [17, 25, 25, 21, 19, 19, 17],
+        'R' => [30, 17, 17, 30, 20, 18, 17],
+        '0' => [14, 17, 19, 21, 25, 17, 14],
+        '1' => [4, 12, 4, 4, 4, 4, 14],
+        '2' => [14, 17, 1, 2, 4, 8, 31],
+        '3' => [30, 1, 1, 14, 1, 1, 30],
+        '4' => [2, 6, 10, 18, 31, 2, 2],
+        '5' => [31, 16, 16, 30, 1, 1, 30],
+        '6' => [14, 16, 16, 30, 17, 17, 14],
+        '7' => [31, 1, 2, 4, 8, 8, 8],
+        '8' => [14, 17, 17, 14, 17, 17, 14],
+        '9' => [14, 17, 17, 15, 1, 1, 14],
+        '♥' => [0, 10, 31, 31, 14, 4, 0],
+        '★' => [4, 4, 31, 14, 10, 17, 0],
+        '!' => [4, 4, 4, 4, 4, 0, 4],
+        '?' => [14, 17, 1, 2, 4, 0, 4],
+        '<' => [0, 2, 4, 8, 4, 2, 0],
+        '>' => [0, 8, 4, 2, 4, 8, 0],
+        '_' => [0, 0, 0, 0, 0, 0, 31],
+        ':' => [0, 4, 4, 0, 4, 4, 0],
+        ',' => [0, 0, 0, 0, 0, 4, 8],
+        '.' => [0, 0, 0, 0, 0, 0, 4],
+        _ => [0; 7],
+    };
+    for (row, bits) in rows.into_iter().enumerate() {
+        for col in 0..5 {
+            if bits & (16 >> col) != 0 {
+                out.fill(x + col * scale, y + row as u16 * scale, scale, scale, color)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tama_domain::{ElapsedMillis, InputEvent::*};
+
+    struct Bounds;
+    impl PixelOutput for Bounds {
+        type Error = core::convert::Infallible;
+        fn fill(&mut self, x: u16, y: u16, w: u16, h: u16, _: u16) -> Result<(), Self::Error> {
+            assert!(w > 0 && h > 0 && x + w <= WIDTH && y + h <= HEIGHT);
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn room_overlays_poses_and_guests_fit_the_device_screen() {
+        let mut game = Game::default();
+        draw(&game, &mut Bounds).unwrap();
+        game.input(Tick(ElapsedMillis::new(120_300)));
+        draw(&game, &mut Bounds).unwrap();
+        for event in [
+            RotateRight,
+            OpenCare,
+            OpenRooms,
+            RotateRight,
+            Confirm,
+            OpenRooms,
+            RotateRight,
+            Confirm,
+            Visit,
+            Confirm,
+        ] {
+            game.input(event);
+            draw(&game, &mut Bounds).unwrap();
+        }
+    }
+}
