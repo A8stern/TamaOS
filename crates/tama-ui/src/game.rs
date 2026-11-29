@@ -30,6 +30,10 @@ const FULL: u8 = 16;
 pub(crate) const BATH: usize = 2;
 pub(crate) const SNAKE_SIDE: u8 = 10;
 const MIN_PLAY_SATIETY: u8 = 20;
+const REACTION_MS: u32 = 1_750;
+const HUNGER_REMINDER_MS: u32 = 30_000;
+const SCENE_INTERVAL_MS: u32 = 60_000;
+const SCENE_DURATION_MS: u32 = 2_400;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Screen {
@@ -93,6 +97,8 @@ pub struct Game {
     pub(crate) clock: u32,
     pub(crate) message: u8,
     message_ms: u32,
+    hunger_reminder_ms: u32,
+    scene_interrupted: bool,
     stickers: u8,
     room_actions: u8,
     unlocked: u8,
@@ -109,6 +115,8 @@ impl Default for Game {
             clock: 0,
             message: 0,
             message_ms: 0,
+            hunger_reminder_ms: 0,
+            scene_interrupted: false,
             stickers: 0,
             room_actions: 0,
             unlocked: 1,
@@ -129,11 +137,26 @@ impl Game {
             for pet in &mut self.pets[..usize::from(self.unlocked)] {
                 pet.advance(ms);
             }
+            if ms.get() >= SCENE_INTERVAL_MS - self.clock % SCENE_INTERVAL_MS {
+                self.scene_interrupted = false;
+            }
             self.clock = self.clock.wrapping_add(ms.get());
             self.message_ms = self.message_ms.saturating_sub(ms.get());
+            self.hunger_reminder_ms = self.hunger_reminder_ms.saturating_sub(ms.get());
             if self.message_ms == 0 {
                 self.message = 0;
             }
+            if self.screen == Home
+                && self.message == 0
+                && self.hunger_reminder_ms == 0
+                && self.needs().satiety() <= MIN_PLAY_SATIETY
+            {
+                self.hunger_reaction();
+            }
+        } else {
+            self.interrupt_scene();
+            self.message = 0;
+            self.message_ms = 0;
         }
         if event == Back {
             self.screen = Home;
@@ -156,8 +179,7 @@ impl Game {
             (Actions(item), RotateLeft | RotateRight) => Actions(rotate(item, 3, event)),
             (Actions(0), Confirm) => Care(0),
             (Actions(1) | Menu(_), Confirm) if self.needs().satiety() <= MIN_PLAY_SATIETY => {
-                self.message = 2;
-                self.message_ms = 1_750;
+                self.hunger_reaction();
                 Home
             }
             (Actions(1), Confirm) => Menu(0),
@@ -177,7 +199,7 @@ impl Game {
                         self.fed_full = 0;
                         1
                     };
-                    self.message_ms = 1_750;
+                    self.message_ms = REACTION_MS;
                     self.pets[self.pet].feed();
                     Home
                 }
@@ -185,7 +207,7 @@ impl Game {
                     self.room = BATH;
                     self.pets[self.pet].wash();
                     self.message = 7;
-                    self.message_ms = 1_750;
+                    self.message_ms = REACTION_MS;
                     Home
                 }
                 _ => Home,
@@ -195,7 +217,6 @@ impl Game {
             }
             (Rooms(item), Confirm) => {
                 self.room = usize::from(item);
-                self.message = 0;
                 Home
             }
             (Guest(pet), RotateLeft | RotateRight) => {
@@ -209,7 +230,6 @@ impl Game {
             (Guest(pet), Confirm) => {
                 self.pet = usize::from(pet);
                 self.fed_full = 0;
-                self.message = 0;
                 Home
             }
             (Menu(item), RotateLeft | RotateRight) => Menu(rotate(item, GAMES.len() as u8, event)),
@@ -528,6 +548,9 @@ impl Game {
             (Result { .. }, Confirm) => Home,
             (current, _) => current,
         };
+        if self.message != 0 || self.screen != Home {
+            self.interrupt_scene();
+        }
     }
 
     pub(crate) fn hat(&self) -> bool {
@@ -546,7 +569,21 @@ impl Game {
     }
 
     pub(crate) fn scene_event(&self) -> bool {
-        self.clock >= 60_000 && self.clock % 60_000 < 2_400
+        !self.scene_interrupted && self.scene_window()
+    }
+
+    fn scene_window(&self) -> bool {
+        self.clock >= SCENE_INTERVAL_MS && self.clock % SCENE_INTERVAL_MS < SCENE_DURATION_MS
+    }
+
+    fn interrupt_scene(&mut self) {
+        self.scene_interrupted |= self.scene_window();
+    }
+
+    fn hunger_reaction(&mut self) {
+        self.message = 2;
+        self.message_ms = REACTION_MS;
+        self.hunger_reminder_ms = HUNGER_REMINDER_MS;
     }
 
     fn finish(&mut self, won: bool, score: u8) -> Screen {
@@ -868,6 +905,46 @@ mod tests {
             game.input(event);
         }
         assert!(matches!(game.screen, Screen::Menu(0)));
+    }
+
+    #[test]
+    fn hunger_interrupts_a_scene_and_reminders_are_spaced() {
+        let mut game = Game::default();
+        game.pets[0].advance(ElapsedMillis::new(30 * 15 * 60_000 - 1));
+        game.clock = SCENE_INTERVAL_MS;
+        assert!(game.scene_event());
+
+        game.input(Tick(ElapsedMillis::new(1)));
+        assert_eq!(game.message, 2);
+        assert!(!game.scene_event());
+        game.input(Tick(ElapsedMillis::new(REACTION_MS)));
+        assert_eq!(game.message, 0);
+        assert!(!game.scene_event());
+        game.input(Tick(ElapsedMillis::new(
+            HUNGER_REMINDER_MS - REACTION_MS - 1,
+        )));
+        assert_eq!(game.message, 0);
+        game.input(Tick(ElapsedMillis::new(1)));
+        assert_eq!(game.message, 2);
+
+        game.input(OpenCare);
+        game.input(Confirm);
+        assert_eq!(game.message, 1);
+        game.input(Tick(ElapsedMillis::new(HUNGER_REMINDER_MS)));
+        assert_eq!(game.message, 0);
+    }
+
+    #[test]
+    fn navigation_cancels_the_current_scene_until_the_next_window() {
+        let mut game = Game::default();
+        game.input(Tick(ElapsedMillis::new(SCENE_INTERVAL_MS)));
+        assert!(game.scene_event());
+        game.input(RotateRight);
+        assert!(game.screen == Screen::Actions(0));
+        game.input(Back);
+        assert!(game.screen == Screen::Home && !game.scene_event());
+        game.input(Tick(ElapsedMillis::new(SCENE_INTERVAL_MS)));
+        assert!(game.scene_event());
     }
 
     #[test]
