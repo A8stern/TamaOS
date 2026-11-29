@@ -11,7 +11,7 @@ use std::{
 
 use minifb::{InputCallback, Key, Scale, Window, WindowOptions};
 use tama_domain::{ElapsedMillis, InputEvent};
-use tama_ui::{draw, Game, PixelOutput, HEIGHT, SAVE_LEN, WIDTH};
+use tama_ui::{Game, PixelOutput, VisualFrame, HEIGHT, SAVE_LEN, WIDTH};
 
 const SAVE_PATH: &str = ".tamaos/pet.save";
 const SAVE_INTERVAL: Duration = Duration::from_secs(60);
@@ -104,6 +104,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let keys = Rc::new(RefCell::new(Keys::default()));
     window.set_input_callback(Box::new(Keyboard(Rc::clone(&keys))));
     let mut frame = Frame::new();
+    let mut presented = None;
     let mut last_tick = Instant::now();
     let mut last_save = last_tick;
     let mut frames = 0;
@@ -142,8 +143,13 @@ fn main() -> Result<(), Box<dyn Error>> {
                 }
             }
         }
-        draw(&game, &mut frame)?;
+        let visual = VisualFrame::capture(&game);
+        if let Some(damage) = visual.damage_since(presented.as_ref()) {
+            visual.draw_region(&mut frame, damage)?;
+        }
+        // minifb uses the framebuffer submission to poll input and refresh the native window.
         window.update_with_buffer(&frame.0, WIDTH.into(), HEIGHT.into())?;
+        presented = Some(visual);
         if smoke {
             frames += 1;
             if frames == 3 {
@@ -214,7 +220,10 @@ mod tests {
     #[test]
     fn frame_can_render_the_first_screen() {
         let mut frame = Frame::new();
-        draw(&Game::default(), &mut frame).unwrap();
+        let visual = VisualFrame::capture(&Game::default());
+        visual
+            .draw_region(&mut frame, tama_ui::Region::FULL)
+            .unwrap();
         assert_ne!(frame.0[0], frame.0[frame.0.len() - 1]);
         assert!(frame.0.iter().all(|pixel| *pixel != 0));
     }

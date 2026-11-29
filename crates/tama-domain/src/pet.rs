@@ -74,6 +74,10 @@ impl PetState {
 
     pub fn advance(&mut self, elapsed: ElapsedMillis) {
         let ms = elapsed.get();
+        if ms < NEEDS_STEP_MS - self.remainder_ms {
+            self.remainder_ms += ms;
+            return;
+        }
         // Split before adding so even u32::MAX milliseconds can be accepted.
         let remainder = self.remainder_ms + ms % NEEDS_STEP_MS;
         let steps = ms / NEEDS_STEP_MS + remainder / NEEDS_STEP_MS;
