@@ -15,7 +15,8 @@ Use this as an index, not as a substitute for inspecting live state. When this f
 | Registered executable projects | `harness/projects` |
 | Registered language review profiles | `harness/review-profiles.json` |
 | Hardware facts and unknowns | `docs/tamagotchi-components.md` |
-| Work scope and temporary status | GitHub issue or pull request |
+| Work scope, dependencies, and temporary status | Linear issue |
+| Implementation discussion and verification evidence | GitHub pull request |
 | Observed automated verification | local command output and GitHub Actions |
 
 ## Current topology
@@ -23,9 +24,11 @@ Use this as an index, not as a substitute for inspecting live state. When this f
 - Repository: public `A8stern/TamaOS` on GitHub.
 - Default branch: `main`.
 - `main` requires a pull request and the `ci` status check, including for administrators.
-- Linear history and conversation resolution are required; force-push and branch deletion are disabled.
+- GitHub linear commit history and conversation resolution are required; force-push and branch deletion are disabled.
 - No approving review is currently required, so the owner can merge a passing solo pull request.
-- Merge convention: squash one issue-sized change into one `main` commit.
+- Linear project queues: `Creative`, `Game Implementation`, `Core & Performance`, and `Hardware Lab`.
+- Branch convention: `tamaos/<LINEAR-ID>`; commit subject convention: `<LINEAR-ID>: <imperative summary>`.
+- Merge convention: squash one Linear-issue-sized change into one `main` commit and mark the issue `Done` only after merge.
 
 Verify live GitHub settings before claiming they still hold.
 
@@ -46,7 +49,7 @@ human / agent / CI
 
 The stable root commands are `make setup`, `make check`, `make test`, `make build`, and `make ci`. `make review` validates three local review reports and `make prepush` combines that gate with `make ci`. Hardware operations require an explicit project. `flash` and `monitor` must never run from CI.
 
-`make setup` enables the tracked local pre-push hook. Review evidence is stored under ignored `.harness-state/` and is never produced by CI.
+`make setup` enables the tracked local pre-push hook for an approved local Git path. Review evidence for that path is stored under ignored `.harness-state/` and is never produced by CI. Agents use the MCP path: create an unreferenced provider commit, review its exact SHA in three lanes, attach the task branch only after pass, and rely on required GitHub CI for the published provider tree.
 
 The project registry contains the host-buildable `tama-domain` Rust crate. No firmware project or verified embedded toolchain exists yet; the ESP32-S3 firmware follows the toolchain spike.
 
@@ -59,7 +62,7 @@ GitHub Actions runs `make ci` on pushes and pull requests targeting `main`.
 - `$tamaos-engineer`: engineering system, integration, architecture process, toolchains, CI, and GitHub.
 - `$tamaos-hardware-engineer`: component identification, electrical constraints, wiring, GPIO selection, measurements, and physical bring-up.
 - `$tamaos-code`: language-independent implementation and test completeness.
-- `$tamaos-code-review`: coordinator and common contract for three independent local review slots required before push.
+- `$tamaos-code-review`: coordinator and common contract for three independent review slots over an exact local or provider commit before publication.
 - `$tamaos-rust`: Rust implementation within the accepted TamaOS boundaries.
 - `$tamaos-rust-architect`: Rust architecture clearance.
 - `$tamaos-rust-review-*`: registered correctness, architecture, and verification-risk review lanes.

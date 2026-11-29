@@ -9,15 +9,16 @@
 
 ## Repository changes
 
-- Start from an up-to-date `main` and use a short-lived branch.
+- Start from an up-to-date `main` and the owning Linear issue. Use the short-lived branch `tamaos/<LINEAR-ID>` and commit subjects `<LINEAR-ID>: <imperative summary>`.
+- Perform branch, commit, ref, pull-request, review, and merge mutations through GitHub MCP. Do not invoke terminal `git`, `gh`, or equivalent mutation commands; if MCP cannot perform the operation, report the blocker.
 - Preserve the root `make` interface. Extend a project `.harness` adapter instead of teaching the root runner a language.
 - Add a focused regression check for non-trivial harness logic.
-- Run the narrow verification, `make ci`, and `git diff --check`.
-- Submit a pull request, wait for required checks, squash-merge, and synchronize local `main`.
+- Run the narrow verification and `make ci`; repository checks own whitespace and text hygiene.
+- Submit a pull request, wait for required checks, squash-merge, and verify remote `main`.
 
 ## External state
 
-GitHub settings, pushes, merges, releases, deployments, credentials, and other external mutations require authority from the current task. Read-only inspection does not imply permission to change them.
+Linear writes, GitHub settings, pushes, merges, releases, deployments, credentials, and other external mutations require authority from the current task. Read-only inspection does not imply permission to change them. The repository workflow authorizes routine creation and status maintenance of the owning Linear issue when the user's request creates executable project work.
 
 Verify external state after mutation. Record stable policy in repository documentation and temporary execution evidence in the issue or pull request.
 
