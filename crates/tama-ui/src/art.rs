@@ -601,7 +601,8 @@ fn render<D: PixelOutput>(frame: &VisualFrame, out: &mut D) -> Result<(), D::Err
 
 fn home_pose(game: &Game) -> HomePose {
     let phase = game.clock % 60_000;
-    let acting = game.screen == Screen::Home && game.scene_event();
+    let idle = game.screen == Screen::Home && game.message == 0;
+    let acting = idle && game.scene_event();
     let jumping =
         acting && game.room == 0 && (game.clock / 60_000).is_multiple_of(2) && phase < 800;
     let sleeping = acting && game.room == 0 && !(game.clock / 60_000).is_multiple_of(2);
@@ -610,7 +611,7 @@ fn home_pose(game: &Game) -> HomePose {
     } else {
         0
     };
-    let blink = sleeping || game.clock % 4_600 >= 4_480;
+    let blink = sleeping || (idle && !acting && game.clock % 4_600 >= 4_480);
     let emotion = if game.message != 0 {
         game.message
     } else if acting && game.room == 1 {
@@ -1069,6 +1070,8 @@ fn kitty<D: PixelOutput>(out: &mut D, y: u16, blink: bool, message: u8) -> Resul
     if message == 1 || message == 7 {
         out.fill(94, y + 34, 7, 3, PEACH)?;
         out.fill(128, y + 34, 7, 3, PEACH)?;
+    } else if message == 2 {
+        frown(out, 108, y + 37, ink)?;
     }
     Ok(())
 }
@@ -1138,6 +1141,9 @@ fn stage_bear<D: PixelOutput>(
     let opening = if message == 1 { 5 } else { 2 };
     out.fill(102, y + 40, 25, opening, ink)?;
     out.fill(104, y + 40 + opening, 21, 3, muzzle)?;
+    if message == 2 {
+        return frown(out, 109, y + 37, ink);
+    }
     for x in [105, 111, 117, 123] {
         out.fill(x, y + 40, 3, 1, PAPER)?;
     }
@@ -1178,7 +1184,21 @@ fn minion<D: PixelOutput>(out: &mut D, y: u16, blink: bool, message: u8) -> Resu
         ],
     )?;
     out.fill(111, y + 21, 7, if blink { 2 } else { 7 }, ink)?;
+    if message == 2 {
+        return frown(out, 108, y + 36, ink);
+    }
     out.fill(108, y + 36, 13, if message == 1 { 5 } else { 2 }, ink)
+}
+
+fn frown<D: PixelOutput>(out: &mut D, x: u16, y: u16, ink: u16) -> Result<(), D::Error> {
+    paint(
+        out,
+        &[
+            (x + 2, y, 8, 2, ink),
+            (x, y + 2, 2, 3, ink),
+            (x + 10, y + 2, 2, 3, ink),
+        ],
+    )
 }
 
 fn cartman<D: PixelOutput>(out: &mut D, y: u16, blink: bool, message: u8) -> Result<(), D::Error> {
@@ -1514,6 +1534,40 @@ mod tests {
             draw(&game, &mut Bounds).unwrap();
             game.input(Confirm);
             draw(&game, &mut Bounds).unwrap();
+        }
+    }
+
+    #[test]
+    fn feeding_pose_wins_over_blink_and_renders_incrementally() {
+        let mut game = Game::default();
+        let mut comparison = Comparison::new();
+        game.input(Tick(ElapsedMillis::new(4_490)));
+        assert!(home_pose(&game).blink);
+        comparison.verify(&game);
+        game.input(OpenCare);
+        comparison.verify(&game);
+        game.input(Confirm);
+        let pose = home_pose(&game);
+        assert_eq!(pose.emotion, 1);
+        assert!(!pose.blink);
+        comparison.verify(&game);
+    }
+
+    #[test]
+    fn hunger_is_visible_for_every_resident() {
+        let mut game = Game::default();
+        let mut comparison = Comparison::new();
+        for pet in 0..PETS.len() {
+            game.pet = pet;
+            game.message = 0;
+            comparison.verify(&game);
+            let idle = comparison.full.0.clone();
+            game.message = 2;
+            comparison.verify(&game);
+            assert!(
+                idle != comparison.full.0,
+                "resident {pet} has no visible hunger cue"
+            );
         }
     }
 
