@@ -4,5 +4,5 @@
 mod art;
 mod game;
 
-pub use art::{draw, PixelOutput, HEIGHT, WIDTH};
+pub use art::{draw, PixelOutput, Region, VisualFrame, HEIGHT, WIDTH};
 pub use game::{Game, SAVE_LEN};

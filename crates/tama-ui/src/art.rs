@@ -19,39 +19,380 @@ const PAPER: u16 = rgb(255, 250, 237);
 const DUST: u16 = rgb(237, 219, 203);
 const BROWN: u16 = rgb(173, 103, 71);
 
+/// A nonempty rectangle within the game canvas.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Region {
+    x: u16,
+    y: u16,
+    w: u16,
+    h: u16,
+}
+
+impl Region {
+    pub const FULL: Self = area(0, 0, WIDTH, HEIGHT);
+
+    pub const fn new(x: u16, y: u16, width: u16, height: u16) -> Option<Self> {
+        if x < WIDTH
+            && y < HEIGHT
+            && width > 0
+            && height > 0
+            && width <= WIDTH - x
+            && height <= HEIGHT - y
+        {
+            Some(area(x, y, width, height))
+        } else {
+            None
+        }
+    }
+
+    pub const fn bounds(self) -> (u16, u16, u16, u16) {
+        (self.x, self.y, self.w, self.h)
+    }
+
+    fn cover(self, other: Self) -> Self {
+        let x = self.x.min(other.x);
+        let y = self.y.min(other.y);
+        area(
+            x,
+            y,
+            (self.x + self.w).max(other.x + other.w) - x,
+            (self.y + self.h).max(other.y + other.h) - y,
+        )
+    }
+}
+
+const fn area(x: u16, y: u16, w: u16, h: u16) -> Region {
+    Region { x, y, w, h }
+}
+
+struct Clip<'a, D>(&'a mut D, Region);
+
+impl<D: PixelOutput> PixelOutput for Clip<'_, D> {
+    type Error = D::Error;
+
+    fn fill(&mut self, x: u16, y: u16, w: u16, h: u16, color: u16) -> Result<(), Self::Error> {
+        let (a, b, c, d) = self.1.bounds();
+        let left = x.max(a);
+        let top = y.max(b);
+        let right = x.saturating_add(w).min(a + c);
+        let bottom = y.saturating_add(h).min(b + d);
+        if left < right && top < bottom {
+            self.0.fill(left, top, right - left, bottom - top, color)?;
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+struct HomePose {
+    bounce: u16,
+    blink: bool,
+    flip: bool,
+    asleep: bool,
+    snack: bool,
+    hat: bool,
+    emotion: u8,
+}
+
+/// A bounded snapshot of visible state, independent of the display and game timers.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct VisualFrame {
+    screen: Screen,
+    pet: usize,
+    room: usize,
+    needs: [u8; 3],
+    pose: HomePose,
+}
+
+impl VisualFrame {
+    pub fn capture(game: &Game) -> Self {
+        use Screen::*;
+        let mut frame = Self {
+            screen: game.screen,
+            pet: 0,
+            room: 0,
+            needs: [0; 3],
+            pose: HomePose::default(),
+        };
+        frame.screen = match game.screen {
+            Home | Actions(_) => {
+                frame.pet = game.pet;
+                frame.room = game.room;
+                frame.pose = home_pose(game);
+                game.screen
+            }
+            Care(_) => {
+                let needs = game.needs();
+                frame.pet = game.pet;
+                frame.needs = [needs.satiety(), needs.cleanliness(), needs.mood()];
+                game.screen
+            }
+            Guest(_) => {
+                frame.pet = game.pet;
+                game.screen
+            }
+            Reaction { clock, signal } => Reaction {
+                clock: u32::from(clock >= signal),
+                signal: 1,
+            },
+            Catch {
+                clock,
+                lane,
+                item,
+                score,
+            } => Catch {
+                clock: clock % 800 / 6 * 6,
+                lane,
+                item,
+                score,
+            },
+            Snake {
+                body, len, food, ..
+            } => Snake {
+                body,
+                len,
+                food,
+                direction: 0,
+                queued: 0,
+                remaining: 0,
+            },
+            Rhythm { clock, score, .. } => Rhythm {
+                clock: clock % 750,
+                score,
+                hit: 0,
+            },
+            Sneak { clock, steps, .. } => Sneak {
+                clock: if clock % 1_300 < 750 { 0 } else { 750 },
+                steps,
+                last_step: 0,
+            },
+            Delivery {
+                clock,
+                lane,
+                collisions,
+            } => Delivery {
+                clock: clock / 900 * 900 + clock % 900 / 7 * 7,
+                lane,
+                collisions,
+            },
+            Recipe {
+                clock,
+                choice,
+                round,
+                order,
+                ..
+            } => Recipe {
+                clock: if clock < 1_600 { 0 } else { 1_600 },
+                choice,
+                round,
+                order,
+                score: 0,
+            },
+            _ => game.screen,
+        };
+        frame
+    }
+
+    /// Compare against the last successfully presented frame. With no such frame, repaint all.
+    pub fn damage_since(&self, previous: Option<&Self>) -> Option<Region> {
+        use Screen::*;
+        let Some(old) = previous else {
+            return Some(Region::FULL);
+        };
+        if self == old {
+            return None;
+        }
+        match (old.screen, self.screen) {
+            (Home | Actions(_), Home | Actions(_))
+                if self.room == old.room && self.pet == old.pet =>
+            {
+                let pose = (self.pose != old.pose).then(|| {
+                    let before = HomePose {
+                        blink: self.pose.blink,
+                        ..old.pose
+                    };
+                    if before == self.pose && self.pose.bounce == 0 && !self.pose.flip {
+                        area(80, 136, 82, 36)
+                    } else {
+                        area(48, 70, 164, 190)
+                    }
+                });
+                let controls = (self.screen != old.screen).then(|| area(9, 280, 222, 33));
+                match (pose, controls) {
+                    (Some(p), Some(c)) => Some(p.cover(c)),
+                    (p, c) => p.or(c),
+                }
+            }
+            (
+                Catch {
+                    clock: a,
+                    lane: al,
+                    item: ai,
+                    score: ascore,
+                },
+                Catch {
+                    clock: b,
+                    lane: bl,
+                    item: bi,
+                    score: bscore,
+                },
+            ) => {
+                let mut region = catch_item(a, ai).cover(catch_item(b, bi));
+                if al != bl {
+                    region = region.cover(area(
+                        30 + u16::from(al.min(bl)) * 38,
+                        247,
+                        26 + u16::from(al.abs_diff(bl)) * 38,
+                        9,
+                    ));
+                }
+                if ascore != bscore {
+                    region = region.cover(area(180, 78, 12, 14));
+                }
+                Some(region)
+            }
+            (
+                Delivery {
+                    clock: a,
+                    lane: al,
+                    collisions: ac,
+                },
+                Delivery {
+                    clock: b,
+                    lane: bl,
+                    collisions: bc,
+                },
+            ) => {
+                let mut region = projectile(a).cover(projectile(b));
+                if al != bl {
+                    region = region.cover(area(
+                        29 + u16::from(al.min(bl)) * 38,
+                        241,
+                        18 + u16::from(al.abs_diff(bl)) * 38,
+                        14,
+                    ));
+                }
+                if ac != bc {
+                    region = region.cover(area(207, 291, 12, 14));
+                }
+                Some(region)
+            }
+            (
+                Snake {
+                    body: a,
+                    len: al,
+                    food: af,
+                    ..
+                },
+                Snake {
+                    body: b,
+                    len: bl,
+                    food: bf,
+                    ..
+                },
+            ) => {
+                let mut region = snake_cell(a[0]);
+                for &cell in a[..usize::from(al)].iter().chain(&b[..usize::from(bl)]) {
+                    region = region.cover(snake_cell(cell));
+                }
+                if af != bf {
+                    region = region.cover(snake_cell(af)).cover(snake_cell(bf));
+                }
+                Some(region)
+            }
+            (
+                Rhythm {
+                    clock: a,
+                    score: ascore,
+                    ..
+                },
+                Rhythm {
+                    clock: b,
+                    score: bscore,
+                    ..
+                },
+            ) => {
+                let mut region = area(34, 196, 172, 4);
+                if (a >= 540) != (b >= 540) {
+                    region = region.cover(area(30, 141, 180, 46));
+                }
+                if ascore != bscore {
+                    region = region.cover(area(110, 219, 12, 14));
+                }
+                Some(region)
+            }
+            _ => Some(Region::FULL),
+        }
+    }
+
+    /// Paint complete composited pixels within the region, keeping absolute coordinates.
+    pub fn draw_region<D: PixelOutput>(&self, out: &mut D, region: Region) -> Result<(), D::Error> {
+        if region == Region::FULL {
+            render(self, out)
+        } else {
+            render(self, &mut Clip(out, region))
+        }
+    }
+}
+
+fn catch_item(clock: u32, item: u8) -> Region {
+    area(
+        37 + u16::from(item) * 38,
+        110 + (clock % 800 / 6) as u16,
+        12,
+        12,
+    )
+}
+
+fn projectile(clock: u32) -> Region {
+    area(
+        28 + u16::from(delivery_lane(clock / 900)) * 38,
+        107 + (clock % 900 / 7) as u16,
+        20,
+        14,
+    )
+}
+
+fn snake_cell(cell: u8) -> Region {
+    area(
+        20 + 20 * u16::from(cell % SNAKE_SIDE),
+        78 + 20 * u16::from(cell / SNAKE_SIDE),
+        20,
+        20,
+    )
+}
+
 pub fn draw<D: PixelOutput>(game: &Game, out: &mut D) -> Result<(), D::Error> {
+    render(&VisualFrame::capture(game), out)
+}
+
+fn render<D: PixelOutput>(frame: &VisualFrame, out: &mut D) -> Result<(), D::Error> {
     if !matches!(
-        game.screen,
+        frame.screen,
         Screen::Home | Screen::Actions(_) | Screen::Guest(_)
     ) {
         out.fill(0, 0, WIDTH, HEIGHT, CREAM)?;
     }
-    match game.screen {
-        Screen::Home => home(game, out),
+    match frame.screen {
+        Screen::Home => home(frame, out),
         Screen::Actions(item) => {
-            home(game, out)?;
+            home(frame, out)?;
             action_row(out, ["УХОД", "ИГРЫ", "КОМНАТЫ"], item)
         }
         Screen::Care(item) => {
             label(out, "УХОД", 15, 26, 3, PLUM)?;
-            label(out, PETS[game.pet], 15, 59, 2, PLUM)?;
-            meter(out, "СЫТОСТЬ", game.needs().satiety(), 106, PEACH)?;
-            meter(out, "ЧИСТОТА", game.needs().cleanliness(), 155, MINT)?;
-            meter(
-                out,
-                "НАСТРОЕНИЕ",
-                game.needs().mood(),
-                204,
-                rgb(235, 170, 166),
-            )?;
+            label(out, PETS[frame.pet], 15, 59, 2, PLUM)?;
+            meter(out, "СЫТОСТЬ", frame.needs[0], 106, PEACH)?;
+            meter(out, "ЧИСТОТА", frame.needs[1], 155, MINT)?;
+            meter(out, "НАСТРОЕНИЕ", frame.needs[2], 204, rgb(235, 170, 166))?;
             action_row(out, ["КОРМИТЬ", "УМЫТЬ", "НАЗАД"], item)
         }
         Screen::Guest(guest) => {
             bedroom(out)?;
-            if game.pet == 0 {
+            if frame.pet == 0 {
                 hero(out, 0, false, 1)?;
             } else {
-                pet(&mut LargePet(out), game.pet, 0, false, 1)?;
+                pet(&mut LargePet(out), frame.pet, 0, false, 1)?;
             }
             pet(&mut GuestPet(out), usize::from(guest), 0, false, 1)?;
             label(out, "ГОСТЬ", 16, 24, 2, PLUM)?;
@@ -106,8 +447,7 @@ pub fn draw<D: PixelOutput>(game: &Game, out: &mut D) -> Result<(), D::Error> {
             for i in 0..5 {
                 out.fill(33 + i * 38, 108, 2, 141, CREAM)?;
             }
-            let x = 37 + u16::from(item) * 38;
-            let y = 110 + (clock % 800 / 6) as u16;
+            let (x, y, _, _) = catch_item(clock, item).bounds();
             out.fill(x, y, 12, 12, BROWN)?;
             out.fill(x + 2, y + 2, 8, 8, PEACH)?;
             out.fill(30 + u16::from(lane) * 38, 247, 26, 9, PLUM)?;
@@ -119,15 +459,13 @@ pub fn draw<D: PixelOutput>(game: &Game, out: &mut D) -> Result<(), D::Error> {
             label(out, "ЗМЕЙКА", 24, 40, 3, PLUM)?;
             out.fill(20, 78, 200, 200, MINT)?;
             for (index, cell) in body[..usize::from(len)].iter().enumerate() {
-                let x = 20 + 20 * u16::from(cell % SNAKE_SIDE);
-                let y = 78 + 20 * u16::from(cell / SNAKE_SIDE);
+                let (x, y, _, _) = snake_cell(*cell).bounds();
                 out.fill(x + 1, y + 1, 18, 18, if index == 0 { PLUM } else { BROWN })?;
                 if index == 0 {
                     out.fill(x + 5, y + 5, 3, 3, PAPER)?;
                 }
             }
-            let x = 20 + 20 * u16::from(food % SNAKE_SIDE);
-            let y = 78 + 20 * u16::from(food / SNAKE_SIDE);
+            let (x, y, _, _) = snake_cell(food).bounds();
             out.fill(x + 5, y + 5, 10, 10, PAPER)?;
             out.fill(x + 7, y + 7, 6, 6, BROWN)?;
             label(out, "< >  ПОВОРОТ", 16, 293, 2, PLUM)
@@ -191,8 +529,7 @@ pub fn draw<D: PixelOutput>(game: &Game, out: &mut D) -> Result<(), D::Error> {
             for i in 0..4 {
                 out.fill(57 + i * 38, 110, 1, 140, DUST)?;
             }
-            let x = 28 + u16::from(delivery_lane(clock / 900)) * 38;
-            let y = 107 + (clock % 900 / 7) as u16;
+            let (x, y, _, _) = projectile(clock).bounds();
             out.fill(x, y, 20, 14, PEACH)?;
             label(out, "!", x + 7, y + 3, 1, PLUM)?;
             let courier = 29 + u16::from(lane) * 38;
@@ -262,12 +599,7 @@ pub fn draw<D: PixelOutput>(game: &Game, out: &mut D) -> Result<(), D::Error> {
     }
 }
 
-fn home<D: PixelOutput>(game: &Game, out: &mut D) -> Result<(), D::Error> {
-    match game.room {
-        0 => bedroom(out)?,
-        1 => kitchen(out)?,
-        _ => bathroom(out)?,
-    }
+fn home_pose(game: &Game) -> HomePose {
     let phase = game.clock % 60_000;
     let acting = game.screen == Screen::Home && game.scene_event();
     let jumping =
@@ -290,20 +622,46 @@ fn home<D: PixelOutput>(game: &Game, out: &mut D) -> Result<(), D::Error> {
     } else {
         0
     };
+    HomePose {
+        bounce,
+        blink,
+        flip: game.pet == 0 && jumping && (250..550).contains(&phase),
+        asleep: sleeping,
+        snack: acting && game.room == 1,
+        hat: game.hat() && !jumping,
+        emotion,
+    }
+}
+
+fn home<D: PixelOutput>(frame: &VisualFrame, out: &mut D) -> Result<(), D::Error> {
+    match frame.room {
+        0 => bedroom(out)?,
+        1 => kitchen(out)?,
+        _ => bathroom(out)?,
+    }
+    let HomePose {
+        bounce,
+        blink,
+        flip,
+        asleep,
+        snack,
+        hat,
+        emotion,
+    } = frame.pose;
     out.fill(68, 249, 112, 6, rgb(163, 104, 111))?;
     out.fill(79, 255, 92, 3, rgb(175, 116, 119))?;
-    if game.pet == 0 && jumping && (250..550).contains(&phase) {
+    if flip {
         hero(&mut FlippedPet(out), bounce, false, 1)?;
-    } else if game.pet == 0 {
+    } else if frame.pet == 0 {
         hero(out, bounce, blink, emotion)?;
     } else {
-        pet(&mut LargePet(out), game.pet, 0, blink, emotion)?;
+        pet(&mut LargePet(out), frame.pet, 0, blink, emotion)?;
     }
-    if game.hat() && !jumping {
+    if hat {
         out.fill(103, 92, 34, 8, PLUM)?;
         out.fill(108, 82, 24, 10, MINT)?;
     }
-    if sleeping {
+    if asleep {
         paint(
             out,
             &[
@@ -312,7 +670,7 @@ fn home<D: PixelOutput>(game: &Game, out: &mut D) -> Result<(), D::Error> {
                 (179, 112, 15, 7, CREAM),
             ],
         )?;
-    } else if acting && game.room == 1 {
+    } else if snack {
         paint(
             out,
             &[
@@ -342,17 +700,17 @@ fn paint<D: PixelOutput>(out: &mut D, layers: &[Layer]) -> Result<(), D::Error> 
 
 fn walls<D: PixelOutput>(out: &mut D, main: u16, side: u16, floor: u16) -> Result<(), D::Error> {
     out.fill(0, 0, WIDTH, HEIGHT, main)?;
-    for row in 0..46u16 {
-        let y = row * 4;
-        let boundary = 182 + row / 2;
-        out.fill(boundary, y, WIDTH - boundary, 4, side)?;
+    for band in 0..23u16 {
+        let y = band * 8;
+        let boundary = 182 + band;
+        out.fill(boundary, y, WIDTH - boundary, 8, side)?;
     }
-    for row in 0..22u16 {
+    for row in 0..19u16 {
         let y = 171 + row;
-        let x = 94u16.saturating_sub(row * 5);
+        let x = 94 - row * 5;
         out.fill(x, y, WIDTH - x, 1, floor)?;
     }
-    out.fill(0, 193, WIDTH, 127, floor)?;
+    out.fill(0, 190, WIDTH, 130, floor)?;
     for (x, y, w) in [
         (10, 205, 84),
         (154, 215, 86),
@@ -645,52 +1003,304 @@ fn pet<D: PixelOutput>(
     message: u8,
 ) -> Result<(), D::Error> {
     let y = 116 + pose * 2;
-    let body = [
-        rgb(197, 131, 84),
-        PAPER,
-        rgb(167, 119, 94),
-        rgb(246, 209, 103),
-    ][kind];
-    if kind == 1 || kind == 2 {
-        out.fill(84, y - 5, 16, 18, PLUM)?;
-        out.fill(126, y - 5, 16, 18, PLUM)?;
-        out.fill(87, y - 2, 10, 14, if kind == 1 { PEACH } else { body })?;
-        out.fill(129, y - 2, 10, 14, body)?;
-    }
-    out.fill(87, y, 52, 60, PLUM)?;
-    out.fill(82, y + 6, 62, 47, PLUM)?;
-    out.fill(87, y + 7, 52, 45, body)?;
-    out.fill(92, y + 4, 42, 50, body)?;
-    out.fill(90, y + 54, 14, 10, PLUM)?;
-    out.fill(123, y + 54, 14, 10, PLUM)?;
-    if kind == 0 {
-        out.fill(94, y + 9, 3, 15, PEACH)?;
-        out.fill(128, y + 8, 2, 11, BROWN)?;
-        out.fill(129, y + 40, 3, 10, BROWN)?;
-        out.fill(143, y + 32, 16, 6, BROWN)?;
-    } else if kind == 1 {
-        out.fill(126, y + 5, 19, 9, PEACH)?;
-    } else if kind == 2 {
-        out.fill(102, y - 6, 22, 9, PLUM)?;
-        out.fill(97, y + 1, 33, 4, PLUM)?;
-    } else {
-        out.fill(88, y + 18, 50, 3, PLUM)?;
-        out.fill(102, y + 18, 24, 20, PLUM)?;
-        out.fill(105, y + 21, 18, 14, PAPER)?;
-        out.fill(110, y + 24, 7, 8, PLUM)?;
-        out.fill(89, y + 46, 48, 9, rgb(136, 166, 205))?;
-    }
-    for x in if kind == 3 { &[][..] } else { &[98, 122] } {
-        let x = *x;
-        out.fill(x, y + 24, 6, if blink { 2 } else { 9 }, PLUM)?;
-        if !blink {
-            out.fill(x + 1, y + 25, 2, 2, PAPER)?;
+    match kind {
+        1 => kitty(out, y, blink, message),
+        2 => stage_bear(out, y, blink, message),
+        3 => minion(out, y, blink, message),
+        4 => cartman(out, y, blink, message),
+        5 => butters(out, y, blink, message),
+        _ => {
+            paint(
+                out,
+                &[
+                    (90, y, 48, 7, PLUM),
+                    (85, y + 7, 58, 48, PLUM),
+                    (89, y + 7, 50, 44, BROWN),
+                    (92, y + 8, 8, 36, rgb(232, 153, 94)),
+                    (133, y + 12, 4, 25, rgb(140, 75, 60)),
+                    (92, y + 52, 13, 11, PLUM),
+                    (123, y + 52, 13, 11, PLUM),
+                    (80, y + 30, 12, 8, BROWN),
+                    (141, y + 27, 12, 8, BROWN),
+                ],
+            )?;
+            little_face(out, y + 23, blink, message)
         }
     }
-    let cheek = if message == 2 || message == 9 { 7 } else { 4 };
-    out.fill(90, y + 37, 8, cheek, PEACH)?;
-    out.fill(128, y + 37, 8, cheek, PEACH)?;
-    out.fill(108, y + 39, 10, if message == 1 { 8 } else { 3 }, PLUM)
+}
+
+fn kitty<D: PixelOutput>(out: &mut D, y: u16, blink: bool, message: u8) -> Result<(), D::Error> {
+    let ink = rgb(83, 54, 70);
+    let red = rgb(211, 58, 82);
+    let dress = rgb(210, 85, 107);
+    paint(
+        out,
+        &[
+            (90, y + 40, 49, 21, ink),
+            (95, y + 42, 39, 17, dress),
+            (91, y + 47, 9, 7, PAPER),
+            (129, y + 47, 9, 7, PAPER),
+            (96, y + 60, 13, 6, ink),
+            (120, y + 60, 13, 6, ink),
+            (98, y + 59, 9, 5, PAPER),
+            (122, y + 59, 9, 5, PAPER),
+            (85, y + 3, 15, 16, ink),
+            (88, y, 9, 15, PAPER),
+            (126, y + 3, 15, 16, ink),
+            (129, y, 9, 15, PAPER),
+            (81, y + 12, 66, 29, ink),
+            (86, y + 7, 56, 39, ink),
+            (86, y + 13, 57, 24, PAPER),
+            (90, y + 10, 49, 31, PAPER),
+            (120, y + 3, 9, 11, red),
+            (132, y + 1, 11, 13, red),
+            (127, y + 5, 8, 8, rgb(166, 43, 72)),
+            (134, y + 2, 5, 3, PEACH),
+            (109, y + 32, 10, 5, rgb(240, 174, 79)),
+        ],
+    )?;
+    for x in [97, 126] {
+        out.fill(x, y + 25, 4, if blink { 2 } else { 7 }, ink)?;
+    }
+    for row in 0..3 {
+        out.fill(81 + row, y + 23 + row * 5, 8, 1, ink)?;
+        out.fill(140 - row, y + 23 + row * 5, 8, 1, ink)?;
+    }
+    if message == 1 || message == 7 {
+        out.fill(94, y + 34, 7, 3, PEACH)?;
+        out.fill(128, y + 34, 7, 3, PEACH)?;
+    }
+    Ok(())
+}
+
+fn stage_bear<D: PixelOutput>(
+    out: &mut D,
+    y: u16,
+    blink: bool,
+    message: u8,
+) -> Result<(), D::Error> {
+    let ink = rgb(59, 37, 48);
+    let fur = rgb(161, 101, 71);
+    let light = rgb(195, 133, 86);
+    let muzzle = rgb(219, 164, 108);
+    let vest = rgb(91, 78, 133);
+    paint(
+        out,
+        &[
+            (87, y + 42, 55, 21, ink),
+            (90, y + 43, 49, 16, vest),
+            (94, y + 61, 15, 6, ink),
+            (122, y + 61, 15, 6, ink),
+            (98, y + 49, 34, 11, rgb(130, 107, 165)),
+            (105, y + 46, 8, 5, rgb(224, 150, 119)),
+            (117, y + 46, 8, 5, rgb(224, 150, 119)),
+            (113, y + 47, 4, 3, ink),
+            (110, y + 54, 3, 3, PAPER),
+            (117, y + 54, 3, 3, PAPER),
+            (85, y + 6, 16, 16, ink),
+            (127, y + 6, 16, 16, ink),
+            (88, y + 8, 11, 12, fur),
+            (130, y + 8, 11, 12, fur),
+            (91, y + 11, 6, 7, muzzle),
+            (132, y + 11, 6, 7, muzzle),
+            (88, y + 13, 52, 36, ink),
+            (92, y + 15, 44, 30, fur),
+            (96, y + 16, 36, 9, light),
+            (94, y + 20, 13, 3, ink),
+            (122, y + 20, 13, 3, ink),
+            (98, y + 32, 33, 10, muzzle),
+            (101, y + 30, 27, 10, muzzle),
+            (107, y + 30, 15, 5, ink),
+            (110, y + 31, 6, 1, rgb(126, 92, 107)),
+            (102, y + 36, 2, 2, fur),
+            (107, y + 37, 1, 1, fur),
+            (122, y + 36, 2, 2, fur),
+            (127, y + 37, 1, 1, fur),
+            (97, y + 5, 35, 6, ink),
+            (102, y - 3, 25, 11, ink),
+            (105, y - 2, 4, 9, vest),
+            (104, y + 4, 21, 2, MINT),
+            (143, y + 42, 7, 17, fur),
+            (147, y + 35, 5, 17, ink),
+            (144, y + 31, 11, 7, rgb(183, 158, 196)),
+        ],
+    )?;
+    for x in [95, 123] {
+        if blink {
+            out.fill(x, y + 26, 11, 2, ink)?;
+        } else {
+            out.fill(x, y + 24, 11, 7, ink)?;
+            out.fill(x + 1, y + 25, 8, 5, CREAM)?;
+            out.fill(x + 4, y + 25, 4, 5, rgb(184, 123, 59))?;
+            out.fill(x + 5, y + 26, 2, 3, ink)?;
+        }
+    }
+    let opening = if message == 1 { 5 } else { 2 };
+    out.fill(102, y + 40, 25, opening, ink)?;
+    out.fill(104, y + 40 + opening, 21, 3, muzzle)?;
+    for x in [105, 111, 117, 123] {
+        out.fill(x, y + 40, 3, 1, PAPER)?;
+    }
+    Ok(())
+}
+
+fn minion<D: PixelOutput>(out: &mut D, y: u16, blink: bool, message: u8) -> Result<(), D::Error> {
+    let ink = rgb(61, 52, 75);
+    let yellow = rgb(244, 205, 78);
+    let denim = rgb(80, 133, 185);
+    paint(
+        out,
+        &[
+            (96, y + 1, 37, 5, ink),
+            (91, y + 5, 47, 52, ink),
+            (87, y + 12, 55, 40, ink),
+            (91, y + 11, 47, 39, yellow),
+            (95, y + 6, 39, 45, yellow),
+            (94, y + 11, 6, 31, rgb(255, 230, 138)),
+            (106, y - 3, 2, 6, ink),
+            (112, y - 5, 2, 7, ink),
+            (119, y - 3, 2, 6, ink),
+            (82, y + 35, 8, 12, yellow),
+            (139, y + 35, 8, 12, yellow),
+            (80, y + 45, 10, 7, ink),
+            (140, y + 45, 10, 7, ink),
+            (92, y + 46, 45, 11, denim),
+            (100, y + 41, 28, 15, denim),
+            (99, y + 39, 6, 8, denim),
+            (123, y + 39, 6, 8, denim),
+            (109, y + 47, 10, 5, rgb(118, 172, 205)),
+            (94, y + 56, 16, 7, ink),
+            (119, y + 56, 16, 7, ink),
+            (89, y + 19, 51, 6, ink),
+            (101, y + 13, 27, 22, ink),
+            (103, y + 15, 23, 18, rgb(153, 154, 166)),
+            (106, y + 17, 17, 14, PAPER),
+        ],
+    )?;
+    out.fill(111, y + 21, 7, if blink { 2 } else { 7 }, ink)?;
+    out.fill(108, y + 36, 13, if message == 1 { 5 } else { 2 }, ink)
+}
+
+fn cartman<D: PixelOutput>(out: &mut D, y: u16, blink: bool, message: u8) -> Result<(), D::Error> {
+    let ink = rgb(71, 48, 63);
+    let skin = rgb(251, 214, 178);
+    let gold = rgb(250, 203, 79);
+    let teal = rgb(100, 178, 192);
+    paint(
+        out,
+        &[
+            (84, y + 38, 61, 23, ink),
+            (87, y + 40, 55, 17, rgb(197, 63, 78)),
+            (82, y + 46, 10, 9, gold),
+            (137, y + 46, 10, 9, gold),
+            (87, y + 57, 55, 6, BROWN),
+            (86, y + 62, 57, 4, ink),
+            (85, y + 15, 59, 22, ink),
+            (89, y + 10, 51, 32, ink),
+            (89, y + 16, 51, 21, skin),
+            (93, y + 13, 43, 27, skin),
+            (113, y + 43, 2, 14, ink),
+            (91, y + 6, 47, 10, teal),
+            (97, y + 2, 35, 8, teal),
+            (87, y + 13, 55, 4, gold),
+            (109, y - 4, 12, 7, gold),
+            (106, y - 1, 18, 5, gold),
+            (96, y + 31, 8, 3, PEACH),
+            (124, y + 31, 8, 3, PEACH),
+        ],
+    )?;
+    little_face(out, y + 21, blink, message)
+}
+
+fn butters<D: PixelOutput>(out: &mut D, y: u16, blink: bool, message: u8) -> Result<(), D::Error> {
+    let ink = rgb(82, 57, 64);
+    let skin = rgb(255, 224, 187);
+    let hair = rgb(252, 209, 67);
+    let shirt = rgb(105, 206, 191);
+    let pants = rgb(72, 146, 113);
+    paint(
+        out,
+        &[
+            (98, y + 37, 32, 25, ink),
+            (101, y + 39, 26, 17, shirt),
+            (96, y + 43, 7, 10, shirt),
+            (126, y + 43, 7, 10, shirt),
+            (102, y + 55, 24, 8, pants),
+            (104, y + 57, 20, 3, rgb(104, 167, 133)),
+            (100, y + 62, 14, 4, ink),
+            (115, y + 62, 14, 4, ink),
+            (112, y + 40, 3, 11, rgb(61, 152, 145)),
+            (106, y + 47, 14, 5, skin),
+            (109, y + 50, 8, 4, skin),
+            (112, y + 48, 1, 4, rgb(199, 153, 127)),
+            (106, y + 6, 16, 1, ink),
+            (98, y + 7, 32, 4, ink),
+            (93, y + 11, 42, 5, ink),
+            (89, y + 16, 50, 12, ink),
+            (91, y + 28, 46, 7, ink),
+            (96, y + 35, 36, 4, ink),
+            (103, y + 39, 22, 3, ink),
+            (99, y + 9, 30, 4, skin),
+            (94, y + 13, 40, 5, skin),
+            (91, y + 18, 46, 10, skin),
+            (94, y + 28, 40, 7, skin),
+            (99, y + 35, 30, 3, skin),
+            (104, y + 38, 20, 2, skin),
+            (104, y + 4, 20, 8, hair),
+            (102, y + 1, 5, 8, hair),
+            (99, y - 2, 4, 5, hair),
+            (108, y - 4, 4, 10, hair),
+            (112, y - 7, 3, 10, hair),
+            (116, y - 3, 4, 9, hair),
+            (120, y - 1, 4, 8, hair),
+            (124, y + 1, 4, 5, hair),
+            (109, y + 6, 8, 3, rgb(255, 229, 125)),
+            (101, y + 16, 7, 2, ink),
+            (121, y + 16, 7, 2, ink),
+        ],
+    )?;
+    for x in [102, 115] {
+        if blink {
+            out.fill(x, y + 24, 10, 2, ink)?;
+        } else {
+            out.fill(x + 2, y + 19, 7, 14, PAPER)?;
+            out.fill(x, y + 21, 11, 10, PAPER)?;
+            out.fill(x + 5, y + 24, 3, 4, ink)?;
+        }
+    }
+    let mouth_y = y + 36;
+    match message {
+        1 | 7 => {
+            out.fill(110, mouth_y - 2, 8, 4, ink)?;
+            out.fill(112, mouth_y, 4, 2, PEACH)
+        }
+        2 | 9 => {
+            out.fill(110, mouth_y - 1, 7, 2, ink)?;
+            out.fill(117, mouth_y, 2, 2, ink)
+        }
+        _ => {
+            out.fill(110, mouth_y, 7, 1, ink)?;
+            out.fill(117, mouth_y - 1, 2, 1, ink)
+        }
+    }
+}
+
+fn little_face<D: PixelOutput>(
+    out: &mut D,
+    y: u16,
+    blink: bool,
+    message: u8,
+) -> Result<(), D::Error> {
+    for x in [103, 116] {
+        if blink {
+            out.fill(x, y + 4, 9, 2, PLUM)?;
+        } else {
+            out.fill(x, y, 9, 10, PAPER)?;
+            out.fill(x + 4, y + 3, 3, 4, PLUM)?;
+        }
+    }
+    let width = if message == 2 { 7 } else { 10 };
+    out.fill(109, y + 13, width, if message == 1 { 5 } else { 2 }, PLUM)
 }
 
 fn meter<D: PixelOutput>(
@@ -833,10 +1443,24 @@ fn glyph<D: PixelOutput>(
         _ => [0; 7],
     };
     for (row, bits) in rows.into_iter().enumerate() {
-        for col in 0..5 {
-            if bits & (16 >> col) != 0 {
-                out.fill(x + col * scale, y + row as u16 * scale, scale, scale, color)?;
+        let mut col = 0;
+        while col < 5 {
+            if bits & (16 >> col) == 0 {
+                col += 1;
+                continue;
             }
+            let start = col;
+            col += 1;
+            while col < 5 && bits & (16 >> col) != 0 {
+                col += 1;
+            }
+            out.fill(
+                x + start * scale,
+                y + row as u16 * scale,
+                (col - start) * scale,
+                scale,
+                color,
+            )?;
         }
     }
     Ok(())
@@ -844,7 +1468,10 @@ fn glyph<D: PixelOutput>(
 
 #[cfg(test)]
 mod tests {
+    extern crate std;
+
     use super::*;
+    use std::{vec, vec::Vec};
     use tama_domain::{ElapsedMillis, InputEvent::*};
 
     struct Bounds;
@@ -876,6 +1503,159 @@ mod tests {
         ] {
             game.input(event);
             draw(&game, &mut Bounds).unwrap();
+        }
+    }
+
+    #[test]
+    fn all_six_residents_fit_as_hosts_and_visitors() {
+        let mut game = Game::default();
+        for _ in 0..PETS.len() {
+            game.input(Visit);
+            draw(&game, &mut Bounds).unwrap();
+            game.input(Confirm);
+            draw(&game, &mut Bounds).unwrap();
+        }
+    }
+
+    struct Image(Vec<u16>);
+    impl PixelOutput for Image {
+        type Error = core::convert::Infallible;
+        fn fill(&mut self, x: u16, y: u16, w: u16, h: u16, color: u16) -> Result<(), Self::Error> {
+            Bounds.fill(x, y, w, h, color)?;
+            for row in y..y + h {
+                let start = usize::from(row) * usize::from(WIDTH) + usize::from(x);
+                self.0[start..start + usize::from(w)].fill(color);
+            }
+            Ok(())
+        }
+    }
+
+    struct Comparison {
+        full: Image,
+        incremental: Image,
+        previous: Option<VisualFrame>,
+    }
+
+    impl Comparison {
+        fn new() -> Self {
+            let pixels = usize::from(WIDTH) * usize::from(HEIGHT);
+            Self {
+                full: Image(vec![0; pixels]),
+                incremental: Image(vec![0; pixels]),
+                previous: None,
+            }
+        }
+
+        fn verify(&mut self, game: &Game) {
+            let frame = VisualFrame::capture(game);
+            draw(game, &mut self.full).unwrap();
+            if let Some(damage) = frame.damage_since(self.previous.as_ref()) {
+                frame.draw_region(&mut self.incremental, damage).unwrap();
+            }
+            assert!(
+                self.full.0 == self.incremental.0,
+                "pixels diverged at {} ms, room {}, pet {}",
+                game.clock,
+                game.room,
+                game.pet
+            );
+            self.previous = Some(frame);
+        }
+    }
+
+    #[test]
+    fn partial_rooms_match_full_frames_for_all_residents() {
+        let mut comparison = Comparison::new();
+        let mut game = Game::default();
+        for pet in 0..PETS.len() {
+            game.pet = pet;
+            for room in 0..ROOMS.len() {
+                game.room = room;
+                for clock in [
+                    0, 4_490, 4_600, 59_988, 60_100, 62_401, 120_100, 120_330, 120_720, 121_000,
+                ] {
+                    game.clock = clock;
+                    for message in [0, 1, 2, 7, 9, 0] {
+                        game.message = message;
+                        comparison.verify(&game);
+                    }
+                    for event in [RotateRight, RotateRight, Back] {
+                        game.input(event);
+                        comparison.verify(&game);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn partial_games_match_full_frames_at_motion_and_result_transitions() {
+        let mut comparison = Comparison::new();
+        let mut game = Game::default();
+        for i in 0..GAMES.len() as u8 {
+            game.screen = Screen::Menu(i);
+            comparison.verify(&game);
+            game.input(Confirm);
+            comparison.verify(&game);
+            for step in 0..240 {
+                if step % 19 == 7 {
+                    game.input(RotateLeft);
+                }
+                if step % 31 == 22 {
+                    game.input(RotateRight);
+                }
+                if step % 23 == 15 && !matches!(game.screen, Screen::Result { .. }) {
+                    game.input(Confirm);
+                }
+                game.input(Tick(ElapsedMillis::new(33)));
+                comparison.verify(&game);
+            }
+            game.input(Back);
+        }
+    }
+
+    #[derive(Default)]
+    struct Writes {
+        calls: u64,
+        pixels: u64,
+    }
+    impl PixelOutput for Writes {
+        type Error = core::convert::Infallible;
+        fn fill(&mut self, _: u16, _: u16, w: u16, h: u16, _: u16) -> Result<(), Self::Error> {
+            self.calls += 1;
+            self.pixels += u64::from(w) * u64::from(h);
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn dirty_rendering_reduces_pixel_writes_in_idle_and_flight() {
+        for (label, divisor) in [("idle", 100), ("plane", 5)] {
+            let mut game = Game::default();
+            if label == "plane" {
+                game.screen = Screen::Menu(5);
+                game.input(Confirm);
+            }
+            let mut full = Writes::default();
+            let mut clipped = Writes::default();
+            let mut previous = None;
+            for _ in 0..180 {
+                game.input(Tick(ElapsedMillis::new(33)));
+                let frame = VisualFrame::capture(&game);
+                frame.draw_region(&mut full, Region::FULL).unwrap();
+                if let Some(region) = frame.damage_since(previous.as_ref()) {
+                    frame.draw_region(&mut clipped, region).unwrap();
+                }
+                previous = Some(frame);
+            }
+            std::println!(
+                "{label}: {} -> {} fill calls; {} -> {} pixel writes",
+                full.calls,
+                clipped.calls,
+                full.pixels,
+                clipped.pixels
+            );
+            assert!(clipped.pixels <= full.pixels / divisor);
         }
     }
 }
