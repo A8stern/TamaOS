@@ -23,6 +23,12 @@ make prepush
 
 The `$tamaos-code-review` coordinator defines the evidence schema and dispatch rules; each language profile supplies the three concrete review skills. Any new commit invalidates previous evidence.
 
+## From local checks to main
+
+Every completed change, including a one-line or documentation-only change, follows the [GitHub delivery workflow](../docs/development-process.md#3-github-flow). Run the local review gate and `make prepush`, push the branch, open or update the PR to `main`, wait for the required checks, squash-merge, and verify that local and remote `main` are current. The harness runs local checks. Pushing, PR creation, and merging are explicit GitHub steps. A blocked merge stays open with the reason recorded.
+
+## Review profiles
+
 Language profiles are registered explicitly in `harness/review-profiles.json`. The registry is empty until concrete review skills are selected for a language; do not add placeholder IDs.
 
 Hardware actions require an explicit project so they cannot accidentally target every registered device:

@@ -38,8 +38,9 @@ TamaOS is a desktop virtual-pet and mini-console built on an ESP32-S3-DevKitC-1 
 4. Inspect existing code and decisions before proposing a new abstraction.
 5. Make one coherent change at a time.
 6. Run the relevant harness commands documented in `docs/development-process.md`.
-7. Commit locally, complete the three-lane review for that exact SHA, and run `make prepush` before pushing.
-8. Report what was verified on the host, what was verified on hardware, and what remains assumed.
+7. Commit locally on a short-lived branch, complete the three-lane review for that exact SHA, and run `make prepush` before pushing.
+8. For every completed change, including a one-line or documentation-only change, push the branch and open or update a pull request to `main`. Once required checks and reviews pass, squash-merge the pull request, update local `main`, and verify it includes the change. During the solo-maintainer phase, finish this in the same task whenever GitHub permits it. See [the delivery workflow](docs/development-process.md#3-github-flow).
+9. Report the pull request and merge result, what was verified on the host or hardware, and what remains pending.
 
 ## Architecture boundaries
 
