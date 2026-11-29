@@ -30,11 +30,23 @@ Every new implementation capability goes from task strategy to the affected lang
 
 ## 3. GitHub flow
 
+### Delivery during solo maintenance
+
+Every completed repository change reaches protected `main` through a pull request, including one-line fixes and documentation updates. A local commit, branch push, or open pull request is an intermediate state. Keep related commits together in one small PR and deliver it as soon as that change is verified.
+
+1. Start from current `main` on a short-lived branch.
+2. Commit, complete the three local reviews for the exact head SHA, and run `make prepush`. For a documentation-only change to the repository-wide workflow, use the registered Rust profile to review how it affects the Rust project and its delivery process.
+3. Push the branch and open or update a PR targeting `main`. Wait for GitHub's required checks and reviews on the pushed head.
+4. Squash-merge the checked head in the same task. Fetch and fast-forward local `main`, then confirm on GitHub that the PR was merged and the change reached `main`.
+
+If a required check fails, fix an in-scope failure and rerun the checks. If an unresolved review, missing permission, or outstanding decision prevents merge, leave the PR open and report the exact blocker. The protected branch and required checks apply to changes of every size.
+
+### Branch and review conventions
+
 - Protect `main` once the remote repository exists.
 - Use short-lived branches named `feat/...`, `fix/...`, `docs/...`, or `spike/...`.
 - Keep pull requests small enough to review as one idea.
 - Require passing checks and one review for firmware changes once CI is available.
-- Prefer squash merging so one issue-sized change becomes one main-branch commit.
 - Use draft pull requests for hardware experiments whose result is not yet known.
 - Before pushing a branch, run the affected language profile's three required review skills in three independent reviewers for the exact commit and run `make prepush`.
 
@@ -75,7 +87,8 @@ A change is done when:
 - hardware verification is either recorded or explicitly marked pending;
 - assumptions and limitations are visible;
 - architecture/docs changed with the code when needed;
-- no unrelated refactor is mixed into the change.
+- no unrelated refactor is mixed into the change;
+- the PR is squash-merged and local `main` is synchronized with the remote.
 
 ## 6. Decision records
 
