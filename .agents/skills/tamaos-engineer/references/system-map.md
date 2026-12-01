@@ -25,7 +25,7 @@ Use this as an index, not as a substitute for inspecting live state. When this f
 - Default branch: `main`.
 - `main` requires a pull request and the `ci` status check, including for administrators.
 - GitHub linear commit history and conversation resolution are required; force-push and branch deletion are disabled.
-- No approving review is currently required; TAM-42 stages the trusted-approval workflow before the administrator enables the required-review rule.
+- Require one approving review and dismiss stale approvals when the pull request diff changes. The rule applies to administrators.
 - `.github/workflows/trusted-approval.yml` can approve only an `A8stern` pull request from the same repository when a `tamaos/TAM-*` draft is marked ready and its head still matches the reviewed event SHA. Fork pull requests and later pushes are not auto-approved.
 - Linear project queues: `Creative`, `Game Implementation`, `Core & Performance`, and `Hardware Lab`.
 - Branch convention: `tamaos/<LINEAR-ID>`; commit subject convention: `<LINEAR-ID>: <imperative summary>`.
