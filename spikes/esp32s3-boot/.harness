@@ -1,0 +1,52 @@
+#!/bin/sh
+set -eu
+
+cd "$(dirname "$0")"
+elf=target/xtensa-esp32s3-none-elf/release/playable
+
+build_firmware() {
+    cargo +esp build --release --locked --bin playable
+}
+
+espflash() {
+    ../../.espup/bin/espflash -S "$@"
+}
+
+case "$1" in
+    setup|check|build)
+        # Host CI runs without the optional Xtensa toolchain.
+        ;;
+    test)
+        for action in flash monitor; do
+            if output=$(TAMAOS_ESP_PORT= sh ./.harness "$action" 2>&1); then
+                echo "$action accepted an empty port" >&2
+                exit 1
+            fi
+            case "$output" in
+                *"set the board serial port") ;;
+                *) echo "$output" >&2; exit 1 ;;
+            esac
+        done
+        ;;
+    firmware)
+        build_firmware
+        ;;
+    size)
+        build_firmware
+        espflash save-image --chip esp32s3 --flash-size 16mb --merge --skip-padding \
+            "$elf" target/tamaos-esp32s3.bin
+        ;;
+    flash)
+        : "${TAMAOS_ESP_PORT:?set the board serial port}"
+        build_firmware
+        espflash flash --chip esp32s3 --port "$TAMAOS_ESP_PORT" "$elf"
+        ;;
+    monitor)
+        : "${TAMAOS_ESP_PORT:?set the board serial port}"
+        espflash monitor --port "$TAMAOS_ESP_PORT"
+        ;;
+    *)
+        echo "unsupported firmware action: $1" >&2
+        exit 2
+        ;;
+esac

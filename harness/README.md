@@ -48,6 +48,8 @@ make flash PROJECT=firmware
 make monitor PROJECT=firmware
 ```
 
+The registered ESP32-S3 target uses the [firmware build guide](../docs/firmware-build.md).
+
 ## Registering a project
 
 Add one tab-separated line to `harness/projects`:
