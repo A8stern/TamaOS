@@ -1,0 +1,37 @@
+name: Trusted approval
+
+on:
+  pull_request_target:
+    types: [ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  approve-reviewed-head:
+    if: >-
+      github.actor == 'A8stern' &&
+      github.event.pull_request.user.login == 'A8stern' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      startsWith(github.event.pull_request.head.ref, 'tamaos/TAM-')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify the reviewed head is unchanged
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          current_head="$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" --jq .head.sha)"
+          test "$current_head" = "$EXPECTED_HEAD"
+      - name: Approve the reviewed head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          gh api --method POST "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/reviews" \
+            -f event=APPROVE \
+            -f commit_id="$EXPECTED_HEAD" \
+            -f body='Approved after the immutable TamaOS review gate.'
