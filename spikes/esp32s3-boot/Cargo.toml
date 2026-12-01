@@ -16,6 +16,7 @@ esp-bootloader-esp-idf = { version = "0.6.0", features = ["esp32s3"] }
 esp-println = { version = "0.18.0", features = ["esp32s3"] }
 esp-backtrace = { version = "0.20.0", features = ["esp32s3", "panic-handler", "println"] }
 tama-ui = { path = "../../crates/tama-ui" }
+tama-domain = { path = "../../crates/tama-domain" }
 
 [profile.release]
 codegen-units = 1
