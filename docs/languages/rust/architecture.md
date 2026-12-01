@@ -6,7 +6,7 @@ Status: initial language architecture and clearance for the portable domain scaf
 
 - Rust is the implementation language.
 - Portable domain code is `no_std` and does not allocate by default.
-- The ESP runtime, target, allocator, async executor, and flashing stack remain unresolved until the toolchain spike and platform ADR.
+- The ESP32-S3 v1 firmware uses bare-metal `esp-hal` and a cooperative event loop as specified in [ADR-0001](../../decisions/0001-esp32s3-runtime-and-persistence.md).
 
 ## Ownership and dependency direction
 
@@ -50,3 +50,7 @@ The approved Mac-first slice adds `tama-ui` for deterministic navigation, mini-g
 ### Short pet reactions clearance
 
 `aligned` via `$tamaos-architecture` and `$tamaos-rust-architect` against the design MVP and render invalidation clearances above. `tama-ui` uses elapsed time and existing semantic input to prioritize reactions and pace hunger reminders. Reaction state stays transient and bounded. The domain rules, save format, and pixel output contract remain unchanged. Verify priority, navigation, reminder timing, and full/partial frame equality on the host. The production USB and ST7789 adapters depend on the platform decision and physical bring-up.
+
+### Single-save device persistence clearance
+
+`aligned` via `$tamaos-architecture` and `$tamaos-rust-architect` against [ADR-0001](../../decisions/0001-esp32s3-runtime-and-persistence.md). The firmware composition root calls the storage adapter at bounded checkpoints. The adapter owns partition bounds, record ordering, and explicit error handling, and exposes a flash seam for host recovery tests. The portable game retains its versioned snapshot and gains no ESP dependency. Verify interrupted-update recovery, write bounds, snapshot compatibility, and the ESP32-S3 build.

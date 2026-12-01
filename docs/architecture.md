@@ -16,13 +16,11 @@ The first version optimizes for:
 
 It does not initially optimize for runtime-loaded games, multiple boards, networking, battery operation, or a general-purpose operating system.
 
-## 2. Recommended starting point
+## 2. Firmware runtime
 
-Start with a bare-metal `no_std` firmware using `esp-hal`, a single cooperative event loop, `embedded-graphics`, and an ST7789-compatible `mipidsi` driver. This is a provisional recommendation, not a locked decision.
+Use bare-metal `no_std` firmware with `esp-hal` and a single cooperative event loop as specified in [ADR-0001](decisions/0001-esp32s3-runtime-and-persistence.md).
 
 Reconsider ESP-IDF only if a near-term requirement needs facilities that materially outweigh its added build and runtime complexity—for example Wi-Fi/Bluetooth integration, an RTOS-based third-party component, or a supported system service unavailable in the bare-metal stack.
-
-Record the final choice as the first ADR after a minimal toolchain spike builds and flashes successfully.
 
 ## 3. Runtime model
 
@@ -74,7 +72,7 @@ Persistence should use a versioned save envelope with:
 - integrity check;
 - a write strategy resilient to power loss.
 
-The exact flash/NVS implementation remains open until the platform choice is confirmed. Saving on every frame is forbidden; use meaningful checkpoints and bounded periodic saves.
+Use the dedicated flash partition and alternating recovery records specified in [ADR-0001](decisions/0001-esp32s3-runtime-and-persistence.md). Save changed progress at bounded checkpoints.
 
 ## 6. Rendering and assets
 
@@ -112,12 +110,11 @@ Each slice should leave a runnable firmware state and a documented hardware resu
 
 ## 10. Open decisions
 
-- `esp-hal` bare metal versus ESP-IDF.
 - Exact ESP32-S3 board revision, USB port roles, flash mode, and PSRAM mode.
 - Safe GPIO assignment after module inspection.
 - Display pin labels, backlight power path, offsets, color order, and orientation.
 - Number and meaning of standalone buttons.
-- Persistence backend and save frequency.
+- Save frequency within the flash wear budget.
 - Frame-rate and RAM/flash budgets.
 - Whether networking is in scope at all.
 
