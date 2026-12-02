@@ -3,7 +3,7 @@ use std::{
     convert::Infallible,
     error::Error,
     fs::{self, File, OpenOptions, TryLockError},
-    io::{self, Read, Write},
+    io::{self, Write},
     path::Path,
     rc::Rc,
     time::{Duration, Instant},
@@ -11,7 +11,10 @@ use std::{
 
 use minifb::{InputCallback, Key, Scale, Window, WindowOptions};
 use tama_domain::{ElapsedMillis, InputEvent};
-use tama_ui::{Game, PixelOutput, VisualFrame, HEIGHT, SAVE_LEN, WIDTH};
+use tama_ui::{PixelOutput, VisualFrame, HEIGHT, WIDTH};
+
+mod menu;
+use menu::{Menu, Session};
 
 const SAVE_PATH: &str = ".tamaos/pet.save";
 const SAVE_INTERVAL: Duration = Duration::from_secs(60);
@@ -78,19 +81,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     let smoke = std::env::args().nth(1).as_deref() == Some("--smoke-test");
     let path = Path::new(SAVE_PATH);
     let _save_lock = if smoke { None } else { Some(lock_save(path)?) };
-    let (mut game, can_save) = if smoke {
-        (Game::default(), false)
-    } else {
-        match load(path) {
-            Ok(game) => (game, true),
-            Err(error) => {
-                eprintln!("{SAVE_PATH}: {error}. This session will run with a fresh pet and preserve the existing save.");
-                (Game::default(), false)
-            }
-        }
-    };
-    let mut saved = game.snapshot();
-    let mut attempted_checkpoint = game.save_checkpoint();
+    let mut menu = Menu::new(path, !smoke);
+    let mut session: Option<Session> = menu.resume_on_boot(Instant::now());
+    let mut menu_dirty = true;
     let mut window = Window::new(
         "TamaOS",
         WIDTH.into(),
@@ -106,7 +99,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut frame = Frame::new();
     let mut presented = None;
     let mut last_tick = Instant::now();
-    let mut last_save = last_tick;
     let mut frames = 0;
 
     while window.is_open() {
@@ -116,7 +108,10 @@ fn main() -> Result<(), Box<dyn Error>> {
             .as_millis()
             .min(u128::from(u32::MAX)) as u32;
         last_tick += Duration::from_millis(u64::from(elapsed));
-        game.input(InputEvent::Tick(ElapsedMillis::new(elapsed)));
+        if let Some(play) = &mut session {
+            play.game
+                .input(InputEvent::Tick(ElapsedMillis::new(elapsed)));
+        }
         {
             let active = window.is_active();
             let mut keys = keys.borrow_mut();
@@ -124,32 +119,63 @@ fn main() -> Result<(), Box<dyn Error>> {
                 keys.held.fill(false);
             }
             for event in keys.events.drain(..) {
-                game.input(event);
-            }
-        }
-        let checkpoint = game.save_checkpoint();
-        if can_save
-            && (checkpoint != attempted_checkpoint
-                || now.duration_since(last_save) >= SAVE_INTERVAL)
-        {
-            // An unavailable filesystem should not freeze the game or trigger retries each frame.
-            last_save = now;
-            attempted_checkpoint = checkpoint;
-            let snapshot = game.snapshot();
-            if snapshot != saved {
-                match save(path, &snapshot) {
-                    Ok(()) => saved = snapshot,
-                    Err(error) => eprintln!("{SAVE_PATH}: {error}"),
+                if smoke {
+                    continue;
+                }
+                if let Some(play) = &mut session {
+                    if event == InputEvent::Back && play.game.at_home() {
+                        match play.persist(&menu, now, true) {
+                            Ok(()) => {
+                                window.set_title("TamaOS");
+                                menu.title();
+                                menu_dirty = true;
+                                session = None;
+                                presented = None;
+                            }
+                            Err(error) => {
+                                eprintln!("Save failed: {error}");
+                                window.set_title("TamaOS — ошибка сохранения");
+                            }
+                        }
+                    } else {
+                        play.game.input(event);
+                    }
+                } else {
+                    menu_dirty = true;
+                    match menu.input(event, now) {
+                        Ok(play) => {
+                            if let Some(play) = &play {
+                                window.set_title(if play.selection_saved {
+                                    "TamaOS"
+                                } else {
+                                    "TamaOS — выбор слота не запомнен"
+                                });
+                            }
+                            session = play;
+                        }
+                        Err(error) => {
+                            eprintln!("Save operation failed: {error}");
+                            menu.storage_error();
+                        }
+                    }
                 }
             }
         }
-        let visual = VisualFrame::capture(&game);
-        if let Some(damage) = visual.damage_since(presented.as_ref()) {
-            visual.draw_region(&mut frame, damage)?;
+        if let Some(play) = &mut session {
+            if let Err(error) = play.persist(&menu, now, false) {
+                eprintln!("Autosave failed: {error}");
+            }
+            let visual = VisualFrame::capture(&play.game);
+            if let Some(damage) = visual.damage_since(presented.as_ref()) {
+                visual.draw_region(&mut frame, damage)?;
+            }
+            presented = Some(visual);
+        } else if menu_dirty {
+            menu.draw(&mut frame)?;
+            menu_dirty = false;
         }
         // minifb uses the framebuffer submission to poll input and refresh the native window.
         window.update_with_buffer(&frame.0, WIDTH.into(), HEIGHT.into())?;
-        presented = Some(visual);
         if smoke {
             frames += 1;
             if frames == 3 {
@@ -157,8 +183,8 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
         }
     }
-    if can_save && game.snapshot() != saved {
-        save(path, &game.snapshot())?;
+    if let Some(play) = &mut session {
+        play.persist(&menu, Instant::now(), true)?;
     }
     Ok(())
 }
@@ -183,19 +209,7 @@ fn lock_save(path: &Path) -> io::Result<File> {
     Ok(lock)
 }
 
-fn load(path: &Path) -> io::Result<Game> {
-    let file = match File::open(path) {
-        Ok(file) => file,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Game::default()),
-        Err(error) => return Err(error),
-    };
-    let mut data = Vec::with_capacity(SAVE_LEN + 1);
-    file.take((SAVE_LEN + 1) as u64).read_to_end(&mut data)?;
-    Game::restore(&data)
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "invalid or unsupported save"))
-}
-
-fn save(path: &Path, data: &[u8; SAVE_LEN]) -> io::Result<()> {
+fn save(path: &Path, data: &[u8]) -> io::Result<()> {
     if let Some(parent) = path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
         fs::create_dir_all(parent)?;
     }
@@ -220,16 +234,15 @@ mod tests {
     #[test]
     fn frame_can_render_the_first_screen() {
         let mut frame = Frame::new();
-        let visual = VisualFrame::capture(&Game::default());
-        visual
-            .draw_region(&mut frame, tama_ui::Region::FULL)
+        Menu::new(Path::new(SAVE_PATH), false)
+            .draw(&mut frame)
             .unwrap();
-        assert_ne!(frame.0[0], frame.0[frame.0.len() - 1]);
+        assert!(frame.0.iter().any(|pixel| *pixel != frame.0[0]));
         assert!(frame.0.iter().all(|pixel| *pixel != 0));
     }
 
     #[test]
-    fn disk_save_recovers_progress_and_refuses_oversized_data() -> io::Result<()> {
+    fn save_lock_covers_both_slots() -> io::Result<()> {
         let dir = std::env::temp_dir().join(format!("tamaos-save-test-{}", std::process::id()));
         fs::create_dir(&dir)?;
         let path = dir.join("pet.save");
@@ -238,16 +251,6 @@ mod tests {
             assert_eq!(
                 lock_save(&path).unwrap_err().kind(),
                 io::ErrorKind::WouldBlock
-            );
-            let mut game = load(&path)?;
-            game.input(InputEvent::OpenCare);
-            game.input(InputEvent::Confirm);
-            save(&path, &game.snapshot())?;
-            assert_eq!(load(&path)?.snapshot(), game.snapshot());
-            fs::write(&path, [0; SAVE_LEN + 1])?;
-            assert_eq!(
-                load(&path).err().unwrap().kind(),
-                io::ErrorKind::InvalidData
             );
             drop(lock);
             lock_save(&path)?;

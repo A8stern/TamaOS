@@ -366,6 +366,57 @@ pub fn draw<D: PixelOutput>(game: &Game, out: &mut D) -> Result<(), D::Error> {
     render(&VisualFrame::capture(game), out)
 }
 
+pub fn draw_menu<D: PixelOutput>(
+    out: &mut D,
+    title: &str,
+    resident: usize,
+    rows: &[(&str, bool)],
+    selected: usize,
+    notice: &str,
+) -> Result<(), D::Error> {
+    out.fill(0, 0, WIDTH, HEIGHT, CREAM)?;
+    label(out, title, 16, 20, 3, PLUM)?;
+    pet(&mut TitlePet(out), resident, 0, false, 1)?;
+    for (i, (name, enabled)) in rows.iter().take(4).enumerate() {
+        let y = 181 + i as u16 * 28;
+        panel(
+            out,
+            16,
+            y,
+            208,
+            24,
+            if i == selected { PEACH } else { PAPER },
+        )?;
+        label(out, name, 19, y + 5, 2, if *enabled { PLUM } else { BROWN })?;
+    }
+    label(out, notice, 16, 301, 1, PLUM)
+}
+
+pub fn resident_name(resident: usize) -> &'static str {
+    PETS.get(resident).copied().unwrap_or(PETS[0])
+}
+
+pub fn draw_save_warning<D: PixelOutput>(out: &mut D) -> Result<(), D::Error> {
+    out.fill(0, 0, WIDTH, 22, PEACH)?;
+    label(out, "ОШИБКА СОХРАНЕНИЯ", 10, 4, 2, PLUM)
+}
+
+struct TitlePet<'a, D>(&'a mut D);
+
+impl<D: PixelOutput> PixelOutput for TitlePet<'_, D> {
+    type Error = D::Error;
+
+    fn fill(&mut self, x: u16, y: u16, w: u16, h: u16, color: u16) -> Result<(), Self::Error> {
+        Clip(self.0, area(16, 49, 208, 129)).fill(
+            (2 * x).saturating_sub(110),
+            (2 * y).saturating_sub(180),
+            2 * w,
+            2 * h,
+            color,
+        )
+    }
+}
+
 fn render<D: PixelOutput>(frame: &VisualFrame, out: &mut D) -> Result<(), D::Error> {
     if !matches!(
         frame.screen,
@@ -1500,6 +1551,18 @@ mod tests {
         fn fill(&mut self, x: u16, y: u16, w: u16, h: u16, _: u16) -> Result<(), Self::Error> {
             assert!(w > 0 && h > 0 && x + w <= WIDTH && y + h <= HEIGHT);
             Ok(())
+        }
+    }
+
+    #[test]
+    fn title_screen_fits_each_resident() {
+        let rows = [
+            ("ПРОДОЛЖИТЬ", false),
+            ("НОВАЯ ИГРА", true),
+            ("СОХРАНЕНИЯ", true),
+        ];
+        for resident in 0..PETS.len() {
+            draw_menu(&mut Bounds, "TAMAOS", resident, &rows, 2, "").unwrap();
         }
     }
 

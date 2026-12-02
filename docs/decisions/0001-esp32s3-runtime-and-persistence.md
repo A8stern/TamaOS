@@ -12,7 +12,9 @@ Use bare-metal `esp-hal` with a cooperative event loop for v1. Keep the portable
 
 Reserve a dedicated persistence partition in the firmware partition table. Keep two recovery records in separate erase sectors. Each record has enough metadata to order and validate it, including a commit marker written after the replacement has been verified. Erase and write only the inactive sector. At boot, restore the newest valid committed record and distinguish an empty partition, corruption, an unsupported version, and an I/O failure. Preserve unsupported data when a firmware downgrade cannot read it.
 
-The two records protect a single game save. TAM-43 owns two player-visible slots. Persist dirty progress at bounded checkpoints. Set the write interval from an explicit flash wear budget, and confirm the partition bounds and flash API against the pinned toolchain before implementation.
+TAM-43 extends this scheme to three player-visible slots. The maintainer approved a dedicated 24 KiB data partition on 2026-12-02. The existing two slots keep their sector addresses. The third slot uses the last two sectors. Each slot owns two independent 4 KiB erase sectors and alternates between them. The firmware adapter records commit ordering and deletion without changing the portable game snapshot. Startup resumes the same most recently committed valid slot as Continue. If no valid slot exists, startup opens the title.
+
+Persist changes when a meaningful game checkpoint changes, including feeding, care, and game rewards. Retain the checkpoint when returning to the title. Changes to the sub-tick timer alone do not trigger writes. Append compatible records inside the inactive sector and erase it only when full. Recovery scans both sectors for the newest committed record. Set any additional periodic write interval from an explicit flash wear budget and confirm partition bounds and the flash API before flashing.
 
 ## Consequences
 

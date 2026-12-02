@@ -10,8 +10,18 @@ use esp_hal::{
     time::{Instant, Rate},
 };
 use esp_println::println;
+use esp_storage::FlashStorage;
 use tama_domain::{ElapsedMillis, InputEvent};
-use tama_ui::{Game, VisualFrame};
+use tama_ui::{Game, MenuScreen, Region, SLOT_COUNT, VisualFrame, draw_save_warning};
+
+#[path = "../device_menu.rs"]
+mod device_menu;
+#[path = "../save_record.rs"]
+mod save_record;
+#[path = "../slot_flash.rs"]
+mod slot_flash;
+use device_menu::{DeviceMenu, log_slot};
+use slot_flash::Store;
 
 #[path = "../panel.rs"]
 mod panel;
@@ -96,17 +106,37 @@ fn main() -> ! {
     let mut encoder = encoder_state(&clk, &dt);
     let mut steps = 0i8;
     let mut game = Game::default();
+    let mut device = DeviceMenu::default();
+    let mut store = Store::new(FlashStorage::new(p.FLASH));
+    if let Some(store) = &store {
+        println!("TamaOS save partition ready: 24576 bytes");
+        for slot in 0..SLOT_COUNT {
+            log_slot(store, slot, "boot");
+        }
+        device.resume_on_boot(store, &mut game);
+    } else {
+        println!("TamaOS save partition unavailable");
+    }
+    let mut title_selection = None;
+    let mut back_since = None;
     let mut last = Instant::now();
     let mut previous = None;
+    let mut previous_warning = false;
     let mut transfers = 0u32;
 
     loop {
         let now = Instant::now();
         let elapsed = (now - last).as_millis();
         if elapsed > 0 {
-            game.input(InputEvent::Tick(ElapsedMillis::new(
-                u32::try_from(elapsed).unwrap_or(u32::MAX),
-            )));
+            if !device.at_title() {
+                device.input(
+                    InputEvent::Tick(ElapsedMillis::new(
+                        u32::try_from(elapsed).unwrap_or(u32::MAX),
+                    )),
+                    store.as_mut(),
+                    &mut game,
+                );
+            }
             last = now;
         }
 
@@ -120,25 +150,74 @@ fn main() -> ! {
             encoder = next;
             if next == 3 {
                 match steps {
-                    4 => game.input(InputEvent::RotateRight),
-                    -4 => game.input(InputEvent::RotateLeft),
+                    4 => device.input(InputEvent::RotateRight, store.as_mut(), &mut game),
+                    -4 => device.input(InputEvent::RotateLeft, store.as_mut(), &mut game),
                     _ => {}
                 }
                 steps = 0;
             }
         }
         if confirm.pressed(sw.is_low(), now) {
-            game.input(InputEvent::Confirm);
+            device.input(InputEvent::Confirm, store.as_mut(), &mut game);
         }
+        let was_pressed = back_button.settled;
         if back_button.pressed(back.is_low(), now) {
-            game.input(InputEvent::Back);
+            back_since = Some(now);
+        } else if was_pressed && !back_button.settled {
+            let held = back_since
+                .take()
+                .is_some_and(|start| (now - start).as_millis() >= 700);
+            let event = if held && !device.at_title() && game.at_home() {
+                InputEvent::Visit
+            } else {
+                InputEvent::Back
+            };
+            device.input(event, store.as_mut(), &mut game);
         }
 
+        if device.at_title() {
+            previous = None;
+            previous_warning = false;
+            let visual = device.visual();
+            if title_selection != Some(visual) {
+                let region = match (title_selection, visual) {
+                    (Some((MenuScreen::Title, old, "")), (MenuScreen::Title, selected, "")) => {
+                        let first = selected.min(old) as u16;
+                        let last = selected.max(old) as u16;
+                        Region::new(0, 181 + first * 28, DISPLAY.width, (last - first) * 28 + 26)
+                            .unwrap_or(Region::FULL)
+                    }
+                    _ => Region::FULL,
+                };
+                match panel.draw_stripes(region, |out, _| device.draw(out, store.as_ref())) {
+                    Ok(_) => title_selection = Some(visual),
+                    Err(error) => println!("TamaOS menu draw failed: {}", error),
+                }
+            }
+            delay.delay_millis(1);
+            continue;
+        }
+        title_selection = None;
         let frame = VisualFrame::capture(&game);
-        if let Some(region) = frame.damage_since(previous.as_ref()) {
-            match panel.draw_frame(&frame, region) {
+        let warning = device.save_pending();
+        let damage = if warning != previous_warning {
+            Some(Region::FULL)
+        } else {
+            frame.damage_since(previous.as_ref())
+        };
+        if let Some(region) = damage {
+            let result = if warning {
+                panel.draw_stripes(region, |out, stripe| {
+                    frame.draw_region(out, stripe)?;
+                    draw_save_warning(out)
+                })
+            } else {
+                panel.draw_frame(&frame, region)
+            };
+            match result {
                 Ok(stats) => {
                     previous = Some(frame);
+                    previous_warning = warning;
                     transfers = transfers.wrapping_add(1);
                     if transfers == 1 || transfers.is_multiple_of(120) {
                         println!(
