@@ -16,11 +16,14 @@ use tama_ui::{Game, MenuScreen, Region, SLOT_COUNT, VisualFrame, draw_save_warni
 
 #[path = "../device_menu.rs"]
 mod device_menu;
+#[path = "../encoder.rs"]
+mod encoder;
 #[path = "../save_record.rs"]
 mod save_record;
 #[path = "../slot_flash.rs"]
 mod slot_flash;
 use device_menu::{DeviceMenu, log_slot};
+use encoder::{Direction, Encoder};
 use slot_flash::Store;
 
 #[path = "../panel.rs"]
@@ -103,8 +106,7 @@ fn main() -> ! {
     let back = Input::new(p.GPIO7, pull);
     let mut confirm = Button::new(sw.is_low());
     let mut back_button = Button::new(back.is_low());
-    let mut encoder = encoder_state(&clk, &dt);
-    let mut steps = 0i8;
+    let mut encoder = Encoder::new(encoder_state(&clk, &dt));
     let mut game = Game::default();
     let mut device = DeviceMenu::default();
     let mut store = Store::new(FlashStorage::new(p.FLASH));
@@ -140,22 +142,12 @@ fn main() -> ! {
             last = now;
         }
 
-        let next = encoder_state(&clk, &dt);
-        if next != encoder {
-            match (encoder, next) {
-                (3, 1) | (1, 0) | (0, 2) | (2, 3) => steps += 1,
-                (3, 2) | (2, 0) | (0, 1) | (1, 3) => steps -= 1,
-                _ => steps = 0,
-            }
-            encoder = next;
-            if next == 3 {
-                match steps {
-                    4 => device.input(InputEvent::RotateRight, store.as_mut(), &mut game),
-                    -4 => device.input(InputEvent::RotateLeft, store.as_mut(), &mut game),
-                    _ => {}
-                }
-                steps = 0;
-            }
+        if let Some(direction) = encoder.sample(encoder_state(&clk, &dt)) {
+            let event = match direction {
+                Direction::Left => InputEvent::RotateLeft,
+                Direction::Right => InputEvent::RotateRight,
+            };
+            device.input(event, store.as_mut(), &mut game);
         }
         if confirm.pressed(sw.is_low(), now) {
             device.input(InputEvent::Confirm, store.as_mut(), &mut game);
