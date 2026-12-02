@@ -1,0 +1,13 @@
+# Simulator title screen and saves
+
+Run `cargo run --locked -p tama-sim` from the repository root. Use Left and Right to select an action, Enter to confirm, and Escape or 1 to go back. Press Back from the pet's room to return to the title screen.
+
+- **Continue** resumes the last selected valid save. Startup performs the same action automatically. With no valid save, startup opens the title.
+- **New Game** lets you choose any of the six residents, then a slot. Replacing an occupied slot requires confirmation after choosing the resident. Back returns to the previous step without writing a save.
+- **Saves** shows all three slots and lets you load or delete one. Deletion requires confirmation. Corrupt and unsupported saves remain on disk until you explicitly replace or delete them.
+
+The original `.tamaos/pet.save` is slot 1. Slots 2 and 3 use `.tamaos/pet-2.save` and `.tamaos/pet-3.save`. The simulator stores the last selected slot separately and saves progress automatically at checkpoints, when returning to the title, and when closing the window.
+
+Older snapshots retain their existing migration rules. If the simulator cannot remember the selected slot, it lets you play and displays a warning in the window title. Use Saves to select a slot explicitly next time.
+
+`cargo run --locked -p tama-sim -- --smoke-test` opens the title briefly without accessing the saves.

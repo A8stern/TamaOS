@@ -1,4 +1,4 @@
-use core::fmt;
+use core::{convert::Infallible, fmt};
 
 use esp_hal::{
     Blocking,
@@ -128,21 +128,28 @@ impl<'a> Panel<'a> {
         frame: &VisualFrame,
         region: Region,
     ) -> Result<TransferStats, PanelError> {
+        self.draw_stripes(region, |out, stripe| frame.draw_region(out, stripe))
+    }
+
+    pub fn draw_stripes(
+        &mut self,
+        region: Region,
+        mut render: impl FnMut(&mut Stripe<'_>, Region) -> Result<(), Infallible>,
+    ) -> Result<TransferStats, PanelError> {
         let started = Instant::now();
         let mut stats = TransferStats::default();
 
         for stripe in stripes(region) {
             let byte_len = stripe::pixel_bytes(stripe);
             self.buffer[..byte_len].fill(0);
-            frame
-                .draw_region(
-                    &mut Stripe {
-                        region: stripe,
-                        bytes: &mut self.buffer[..byte_len],
-                    },
-                    stripe,
-                )
-                .unwrap_or_else(|impossible| match impossible {});
+            render(
+                &mut Stripe {
+                    region: stripe,
+                    bytes: &mut self.buffer[..byte_len],
+                },
+                stripe,
+            )
+            .unwrap_or_else(|impossible| match impossible {});
 
             write_window(
                 &mut self.spi,

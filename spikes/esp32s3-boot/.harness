@@ -17,6 +17,9 @@ case "$1" in
         # Host CI runs without the optional Xtensa toolchain.
         ;;
     test)
+        mkdir -p target
+        rustc +stable --edition=2024 --test src/save_record.rs -o target/save-record-test
+        target/save-record-test
         for action in flash monitor; do
             if output=$(TAMAOS_ESP_PORT= sh ./.harness "$action" 2>&1); then
                 echo "$action accepted an empty port" >&2
@@ -33,13 +36,13 @@ case "$1" in
         ;;
     size)
         build_firmware
-        espflash save-image --chip esp32s3 --flash-size 16mb --merge --skip-padding \
+        espflash save-image --chip esp32s3 --flash-size 16mb --flash-mode dio --flash-freq 40mhz --partition-table partitions.csv --merge --skip-padding \
             "$elf" target/tamaos-esp32s3.bin
         ;;
     flash)
         : "${TAMAOS_ESP_PORT:?set the board serial port}"
         build_firmware
-        espflash flash --chip esp32s3 --port "$TAMAOS_ESP_PORT" "$elf"
+        espflash flash --chip esp32s3 --flash-size 16mb --flash-mode dio --flash-freq 40mhz --partition-table partitions.csv --port "$TAMAOS_ESP_PORT" "$elf"
         ;;
     monitor)
         : "${TAMAOS_ESP_PORT:?set the board serial port}"

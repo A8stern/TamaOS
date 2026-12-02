@@ -4,7 +4,9 @@ const LEGACY_PETS: u8 = 4;
 const PET_SAVE_BYTES: usize = 7;
 const METADATA_START: usize = 1 + PETS.len() * PET_SAVE_BYTES;
 const CRC_START: usize = METADATA_START + 5;
+const SAVE_VERSION: u8 = 4;
 pub const SAVE_LEN: usize = CRC_START + 2;
+pub const CHECKPOINT_LEN: usize = PETS.len() * 3 + 5;
 pub(crate) const ROOMS: [&str; 3] = ["СПАЛЬНЯ", "КУХНЯ", "ВАННАЯ"];
 pub(crate) const PETS: [&str; 6] = [
     "ТУНГ ТУНГ САХУР",
@@ -126,6 +128,38 @@ impl Default for Game {
 }
 
 impl Game {
+    pub fn new_with_resident(resident: usize) -> Option<Self> {
+        let mut game = Self::default();
+        game.select_resident(resident).then_some(game)
+    }
+
+    pub fn at_home(&self) -> bool {
+        self.screen == Screen::Home
+    }
+
+    pub fn active_resident(&self) -> usize {
+        self.pet
+    }
+
+    pub fn resident_count(&self) -> usize {
+        usize::from(self.unlocked)
+    }
+
+    pub fn select_resident(&mut self, resident: usize) -> bool {
+        if resident >= PETS.len() {
+            return false;
+        }
+        self.unlocked = self.unlocked.max(resident as u8 + 1);
+        self.pet = resident;
+        self.fed_full = 0;
+        self.screen = Screen::Home;
+        true
+    }
+
+    pub fn unsupported_save_version(bytes: &[u8]) -> bool {
+        matches!(bytes, [payload @ .., a, b] if payload.first().is_some_and(|&version| version > SAVE_VERSION) && crc16(payload) == u16::from_le_bytes([*a, *b]))
+    }
+
     pub(crate) fn needs(&self) -> PetState {
         self.pets[self.pet]
     }
@@ -228,8 +262,7 @@ impl Game {
                 })
             }
             (Guest(pet), Confirm) => {
-                self.pet = usize::from(pet);
-                self.fed_full = 0;
+                self.select_resident(usize::from(pet));
                 Home
             }
             (Menu(item), RotateLeft | RotateRight) => Menu(rotate(item, GAMES.len() as u8, event)),
@@ -597,7 +630,7 @@ impl Game {
 
     pub fn snapshot(&self) -> [u8; SAVE_LEN] {
         let mut bytes = [0; SAVE_LEN];
-        bytes[0] = 4;
+        bytes[0] = SAVE_VERSION;
         for (encoded, pet) in bytes[1..METADATA_START]
             .as_chunks_mut::<PET_SAVE_BYTES>()
             .0
@@ -613,8 +646,8 @@ impl Game {
     }
 
     /// Persistent progress excluding the continuously changing timer remainder.
-    pub fn save_checkpoint(&self) -> [u8; PETS.len() * 3 + 5] {
-        let mut checkpoint = [0; PETS.len() * 3 + 5];
+    pub fn save_checkpoint(&self) -> [u8; CHECKPOINT_LEN] {
+        let mut checkpoint = [0; CHECKPOINT_LEN];
         for (needs, pet) in checkpoint[..PETS.len() * 3]
             .as_chunks_mut::<3>()
             .0
@@ -772,6 +805,27 @@ mod tests {
     use super::*;
     use tama_domain::ElapsedMillis;
     use InputEvent::*;
+
+    #[test]
+    fn every_resident_is_selectable_and_restorable_from_a_fresh_save() {
+        for resident in 0..PETS.len() {
+            let game = Game::new_with_resident(resident).unwrap();
+            let restored = Game::restore(&game.snapshot()).unwrap();
+            assert_eq!(restored.active_resident(), resident);
+        }
+        assert!(Game::new_with_resident(PETS.len()).is_none());
+    }
+
+    #[test]
+    fn checks_integrity_before_recognizing_a_newer_save() {
+        let mut bytes = Game::default().snapshot();
+        bytes[0] = SAVE_VERSION + 1;
+        assert!(!Game::unsupported_save_version(&bytes));
+        let crc = crc16(&bytes[..CRC_START]);
+        bytes[CRC_START..].copy_from_slice(&crc.to_le_bytes());
+        assert!(Game::unsupported_save_version(&bytes));
+        assert!(Game::restore(&bytes).is_none());
+    }
 
     #[test]
     fn care_and_neighbor_state_survive_reload() {
