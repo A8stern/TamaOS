@@ -21,11 +21,13 @@ The [next-release creative brief](game-design.md#next-release-creative-brief) de
 
 | Owner | Deliverable |
 | --- | --- |
-| [TAM-6](https://linear.app/tamaos/issue/TAM-6) | A warm pink-peach bedroom in three-quarter view. Use lived-in props and soft contrast behind the face to keep large Sahur in focus. Show how one short household gag fits around the furniture. Preview the idle scene and the visible Care controls. |
-| [TAM-8](https://linear.app/tamaos/issue/TAM-8) | A distinct, mint-toned bathroom with clear washing space and a sunny kitchen with clear feeding space. Use the bedroom as a visual reference. Show where the resident and Care controls sit in each room and how each destination reads before the action starts. |
+| [TAM-6](https://linear.app/tamaos/issue/TAM-6) | Shared pink-peach bedroom with fixed daylight, an offset window, a bed, a bedside table, a wardrobe, a round rug, and a small chandelier. A bird perches outside during idle. |
+| [TAM-8](https://linear.app/tamaos/issue/TAM-8) | Warm light-blue bathroom with a freestanding tub, pink curtain and mat, and recessed lighting. A bubble drifts up and pops. The cream-yellow kitchen has a stove, sink, refrigerator, and a two-seat table beneath a pendant light. The resident catches a falling crumb during idle. |
 | [TAM-9](https://linear.app/tamaos/issue/TAM-9) | Finish all six residents: Sahur, Hello Kitty, Freddy, Minion, Cartman, and Butters. Review each at native size in motion. Give Hello Kitty a lighter contour, keep Freddy as the stable third resident while using a brown stage-bear silhouette with a top hat and bow tie, and make Butters read as shy rather than sad. Supply a subtle idle loop, a readable hunger cue, and at least five distinct frames each for feeding and washing per resident, plus a short bedroom gag with Sahur. Include playback timing, sprite bounds, anchors, transparency, and fallbacks for optional poses. Coordinate placement and palette with the room artists. |
 
 Use the existing reaction priority in the previews: care action, then care cue, then ambient motion. Check facial contrast and action readability after RGB565 conversion. [TAM-30](https://linear.app/tamaos/issue/TAM-30) owns the runtime room transitions and asset integration.
+
+The three room backgrounds are compiled RGB565 drawing primitives with a shared daylight window and no bitmap files. Room props sit behind the resident, and the short ambient effects sit above the scene. When care changes rooms, show the destination for 300 ms before drawing the care pose.
 
 ## Первый вариант для обсуждения
 

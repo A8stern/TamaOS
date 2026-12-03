@@ -34,6 +34,7 @@ const KITCHEN: usize = 1;
 pub(crate) const SNAKE_SIDE: u8 = 10;
 const MIN_PLAY_SATIETY: u8 = 20;
 const REACTION_MS: u32 = 1_750;
+pub(crate) const CARE_ARRIVAL_MS: u32 = 300;
 const HUNGER_REMINDER_MS: u32 = 30_000;
 const SCENE_INTERVAL_MS: u32 = 60_000;
 const SCENE_DURATION_MS: u32 = 2_400;
@@ -248,6 +249,7 @@ impl Game {
             (Care(item), RotateLeft | RotateRight) => Care(rotate(item, 3, event)),
             (Care(item), Confirm) => match item {
                 0 => {
+                    self.message_ms = care_duration(self.room != KITCHEN);
                     self.room = KITCHEN;
                     self.message = if self.needs().satiety() == 100 {
                         self.fed_full = self.fed_full.saturating_add(1);
@@ -261,15 +263,14 @@ impl Game {
                         self.fed_full = 0;
                         1
                     };
-                    self.message_ms = REACTION_MS;
                     self.pets[self.pet].feed();
                     Home
                 }
                 1 => {
+                    self.message_ms = care_duration(self.room != BATH);
                     self.room = BATH;
                     self.pets[self.pet].wash();
                     self.message = 7;
-                    self.message_ms = REACTION_MS;
                     Home
                 }
                 _ => Home,
@@ -633,6 +634,14 @@ impl Game {
         !self.scene_interrupted && self.scene_window()
     }
 
+    pub(crate) fn room_message(&self) -> u8 {
+        if self.message_ms > REACTION_MS {
+            0
+        } else {
+            self.message
+        }
+    }
+
     fn scene_window(&self) -> bool {
         self.clock >= SCENE_INTERVAL_MS && self.clock % SCENE_INTERVAL_MS < SCENE_DURATION_MS
     }
@@ -781,6 +790,10 @@ impl Game {
         game.unlocked = unlocked;
         Some(game)
     }
+}
+
+fn care_duration(changing_rooms: bool) -> u32 {
+    REACTION_MS + if changing_rooms { CARE_ARRIVAL_MS } else { 0 }
 }
 
 fn snake_next(cell: u8, direction: u8) -> Option<u8> {
