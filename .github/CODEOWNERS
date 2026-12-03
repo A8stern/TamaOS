@@ -1,0 +1,3 @@
+# The main approval ruleset requires the repository owner's review.
+# A8stern can bypass that ruleset through a pull request. CI is enforced separately.
+* @A8stern
