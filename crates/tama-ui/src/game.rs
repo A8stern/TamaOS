@@ -30,6 +30,7 @@ const WIN: u8 = 2;
 const ATTIC: u8 = 8;
 const FULL: u8 = 16;
 pub(crate) const BATH: usize = 2;
+const KITCHEN: usize = 1;
 pub(crate) const SNAKE_SIDE: u8 = 10;
 const MIN_PLAY_SATIETY: u8 = 20;
 const REACTION_MS: u32 = 1_750;
@@ -221,6 +222,7 @@ impl Game {
             (Care(item), RotateLeft | RotateRight) => Care(rotate(item, 3, event)),
             (Care(item), Confirm) => match item {
                 0 => {
+                    self.room = KITCHEN;
                     self.message = if self.needs().satiety() == 100 {
                         self.fed_full = self.fed_full.saturating_add(1);
                         if self.fed_full >= 3 {
@@ -845,6 +847,17 @@ mod tests {
         );
         saved[2] ^= 1;
         assert!(Game::restore(&saved).is_none());
+    }
+
+    #[test]
+    fn feeding_moves_the_resident_to_the_kitchen() {
+        let mut game = Game::default();
+        game.input(OpenCare);
+        game.input(Confirm);
+
+        assert_eq!(game.room, KITCHEN);
+        assert_eq!(game.needs().satiety(), 100);
+        assert!(game.screen == Screen::Home);
     }
 
     #[test]
