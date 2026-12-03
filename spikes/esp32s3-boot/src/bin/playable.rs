@@ -8,6 +8,7 @@ use esp_hal::{
     main,
     spi::master::{Config as SpiConfig, Spi},
     time::{Instant, Rate},
+    usb::usb_serial_jtag::UsbSerialJtag,
 };
 use esp_println::println;
 use esp_storage::FlashStorage;
@@ -22,9 +23,12 @@ mod encoder;
 mod save_record;
 #[path = "../slot_flash.rs"]
 mod slot_flash;
+#[path = "../usb_clock.rs"]
+mod usb_clock;
 use device_menu::{DeviceMenu, log_slot};
 use encoder::{Direction, Encoder};
 use slot_flash::Store;
+use usb_clock::{Reply, UsbClock};
 
 #[path = "../panel.rs"]
 mod panel;
@@ -67,6 +71,9 @@ fn encoder_state(clk: &Input<'_>, dt: &Input<'_>) -> u8 {
 #[main]
 fn main() -> ! {
     let p = esp_hal::init(esp_hal::Config::default());
+    let mut usb = UsbSerialJtag::new(p.USB_DEVICE);
+    let mut clock = UsbClock::default();
+    let boot = Instant::now();
     let delay = Delay::new();
     let config = OutputConfig::default();
     let spi = match Spi::new(
@@ -128,6 +135,17 @@ fn main() -> ! {
 
     loop {
         let now = Instant::now();
+        for _ in 0..32 {
+            let Ok(byte) = usb.read_byte() else { break };
+            if let Some(reply) = clock.receive(byte, (now - boot).as_millis()) {
+                match reply {
+                    Reply::Time(Some(unix)) => println!("TAMA_TIME {unix}"),
+                    Reply::Time(None) => println!("TAMA_TIME UNSET"),
+                    Reply::Invalid => println!("TAMA_TIME INVALID"),
+                }
+                break;
+            }
+        }
         let elapsed = (now - last).as_millis();
         if elapsed > 0 {
             if !device.at_title() {
