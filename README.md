@@ -49,6 +49,8 @@ cargo run --locked -p tama-sim
 
 See [Simulator title screen and saves](docs/simulator-saves.md) for the three save slots, controls, and a smoke test that leaves saves untouched.
 
+See the [macOS simulator test runner](docs/macos-test-runner.md) for batch testing and Codex MCP controls.
+
 Этапы и аппаратные проверки записаны в [плане](docs/plan.md). See the [macOS toolchain setup guide](docs/step-6-toolchain.md) and [ESP32-S3 boot probe](spikes/esp32s3-boot/README.md).
 
 Общие команды проекта не зависят от языка конкретного подпроекта:

@@ -1,0 +1,22 @@
+{
+  "scenarios": [
+    {
+      "name": "Open care and return home",
+      "steps": [
+        {"op": "press", "key": "care"},
+        {"op": "expect", "state": {"screen": "care"}},
+        {"op": "press", "key": "back"},
+        {"op": "expect", "state": {"screen": "home"}}
+      ]
+    },
+    {
+      "name": "Open rooms with a different resident",
+      "resident": 5,
+      "steps": [
+        {"op": "tick", "ms": 900000},
+        {"op": "press", "key": "rooms"},
+        {"op": "expect", "state": {"screen": "rooms", "resident": 5, "satiety": 78}}
+      ]
+    }
+  ]
+}
