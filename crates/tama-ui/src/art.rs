@@ -85,12 +85,9 @@ impl<D: PixelOutput> PixelOutput for Clip<'_, D> {
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 struct HomePose {
-    bounce: u16,
     motion: u8,
+    ambient: u8,
     blink: bool,
-    flip: bool,
-    asleep: bool,
-    snack: bool,
     hat: bool,
     emotion: u8,
 }
@@ -212,10 +209,19 @@ impl VisualFrame {
                         blink: self.pose.blink,
                         ..old.pose
                     };
-                    if before == self.pose && self.pose.bounce == 0 && !self.pose.flip {
+                    if before == self.pose {
                         area(80, 136, 82, 36)
                     } else {
-                        area(48, 70, 164, 190)
+                        let resident = area(48, 70, 164, 190);
+                        if self.pose.ambient != old.pose.ambient {
+                            resident.cover(match self.room {
+                                0 => area(43, 46, 30, 22),
+                                1 => area(48, 173, 86, 34),
+                                _ => area(181, 102, 42, 71),
+                            })
+                        } else {
+                            resident
+                        }
                     }
                 });
                 let controls = (self.screen != old.screen).then(|| area(9, 280, 222, 33));
@@ -652,44 +658,25 @@ fn render<D: PixelOutput>(frame: &VisualFrame, out: &mut D) -> Result<(), D::Err
 }
 
 fn home_pose(game: &Game) -> HomePose {
-    let phase = game.clock % 60_000;
     let idle = game.screen == Screen::Home && game.message == 0;
-    let acting = idle && game.scene_event();
-    let jumping =
-        acting && game.room == 0 && (game.clock / 60_000).is_multiple_of(2) && phase < 800;
-    let sleeping = acting && game.room == 0 && !(game.clock / 60_000).is_multiple_of(2);
-    let bounce = if jumping {
-        [0, 6, 13, 19, 22, 19, 13, 6][usize::from((phase / 100 % 8) as u8)]
+    let emotion = game.room_message();
+    let ambient = if idle && game.scene_event() {
+        1 + (game.clock % 60_000 / 300) as u8
     } else {
         0
     };
-    let blink = sleeping || (idle && !acting && game.clock % 4_600 >= 4_480);
-    let motion = if matches!(game.message, 1 | 7) {
+    let motion = if matches!(emotion, 1 | 7) {
         (game.clock / 180 % 5) as u8
-    } else if idle && !acting {
+    } else if idle {
         (game.clock / 3_000 % 4) as u8
     } else {
         0
     };
-    let emotion = if game.message != 0 {
-        game.message
-    } else if acting && game.room == 1 {
-        1
-    } else if acting && game.room == 2 {
-        7
-    } else if bounce != 0 {
-        1
-    } else {
-        0
-    };
     HomePose {
-        bounce,
         motion,
-        blink,
-        flip: game.pet == 0 && jumping && (250..550).contains(&phase),
-        asleep: sleeping,
-        snack: acting && game.room == 1,
-        hat: game.hat() && !jumping,
+        ambient,
+        blink: idle && game.clock % 4_600 >= 4_480,
+        hat: game.hat(),
         emotion,
     }
 }
@@ -701,52 +688,36 @@ fn home<D: PixelOutput>(frame: &VisualFrame, out: &mut D) -> Result<(), D::Error
         _ => bathroom(out)?,
     }
     let HomePose {
-        bounce,
         motion,
+        ambient,
         blink,
-        flip,
-        asleep,
-        snack,
         hat,
         emotion,
     } = frame.pose;
-    out.fill(68, 249, 112, 6, rgb(163, 104, 111))?;
-    out.fill(79, 255, 92, 3, rgb(175, 116, 119))?;
-    let idle_bounce = if bounce == 0 && motion == 1 {
+    let expression = if frame.room == 1 && (6..=8).contains(&ambient) {
         1
     } else {
-        bounce
+        emotion
     };
-    if flip {
-        hero(&mut FlippedPet(out), bounce, false, 1)?;
-    } else if frame.pet == 0 {
-        hero(out, idle_bounce, blink, emotion)?;
+    out.fill(68, 249, 112, 6, rgb(163, 104, 111))?;
+    out.fill(79, 255, 92, 3, rgb(175, 116, 119))?;
+    if frame.pet == 0 {
+        hero(
+            out,
+            u16::from(motion == 1 && emotion == 0),
+            blink,
+            expression,
+        )?;
     } else {
-        pet(&mut LargePet(out), frame.pet, motion, blink, emotion)?;
+        pet(&mut LargePet(out), frame.pet, motion, blink, expression)?;
     }
     care_motion(out, emotion, motion)?;
     if hat {
         out.fill(103, 92, 34, 8, PLUM)?;
         out.fill(108, 82, 24, 10, MINT)?;
     }
-    if asleep {
-        paint(
-            out,
-            &[
-                (154, 132, 9, 5, CREAM),
-                (164, 123, 12, 6, CREAM),
-                (179, 112, 15, 7, CREAM),
-            ],
-        )?;
-    } else if snack {
-        paint(
-            out,
-            &[
-                (175, 146, 21, 8, rgb(238, 177, 117)),
-                (173, 153, 25, 4, MINT),
-                (175, 157, 21, 5, BROWN),
-            ],
-        )?;
+    if ambient != 0 {
+        room_beat(out, frame.room, ambient)?;
     }
     if emotion == 7 {
         for (x, y, s) in [(64, 142, 8), (171, 166, 10), (159, 113, 7), (59, 184, 5)] {
@@ -755,6 +726,57 @@ fn home<D: PixelOutput>(frame: &VisualFrame, out: &mut D) -> Result<(), D::Error
         }
     }
     Ok(())
+}
+
+fn room_beat<D: PixelOutput>(out: &mut D, room: usize, phase: u8) -> Result<(), D::Error> {
+    let phase = u16::from(phase);
+    match room {
+        0 => {
+            let (x, y) = match phase {
+                1 => (59, 49),
+                2 => (53, 53),
+                8 => (58, 48),
+                _ => (47, 55),
+            };
+            paint(
+                out,
+                &[
+                    (x, y + 3, 10, 5, rgb(113, 143, 169)),
+                    (x + 5, y, 5, 6, rgb(131, 167, 193)),
+                    (x + 10, y + 2, 2, 2, rgb(201, 140, 78)),
+                    (x + 7, y + 1, 1, 1, PLUM),
+                    (x + 4, y + 8, 2, 1, BROWN),
+                ],
+            )
+        }
+        1 => match phase {
+            1..=5 => {
+                let (x, y) = [(51, 194), (63, 195), (76, 202), (93, 197), (108, 183)]
+                    [usize::from(phase - 1)];
+                paint(out, &[(x, y, 5, 4, BROWN), (x + 1, y, 3, 2, CREAM)])
+            }
+            6 => paint(out, &[(117, 177, 3, 2, CREAM), (123, 174, 2, 2, CREAM)]),
+            _ => Ok(()),
+        },
+        _ => {
+            let x = 216 - phase * 4;
+            let y = 172 - phase * 8;
+            if phase == 8 {
+                paint(out, &[(x, y + 2, 2, 2, PAPER), (x + 9, y, 2, 2, PAPER)])
+            } else {
+                paint(
+                    out,
+                    &[
+                        (x + 2, y, 6, 2, PAPER),
+                        (x, y + 2, 2, 6, PAPER),
+                        (x + 8, y + 2, 2, 6, PAPER),
+                        (x + 2, y + 8, 6, 2, PAPER),
+                        (x + 3, y + 3, 2, 2, CREAM),
+                    ],
+                )
+            }
+        }
+    }
 }
 
 type Layer = (u16, u16, u16, u16, u16);
@@ -793,148 +815,261 @@ fn walls<D: PixelOutput>(out: &mut D, main: u16, side: u16, floor: u16) -> Resul
     Ok(())
 }
 
-fn bedroom<D: PixelOutput>(out: &mut D) -> Result<(), D::Error> {
-    walls(out, PEACH, rgb(232, 173, 173), rgb(246, 192, 169))?;
+fn daylight_window<D: PixelOutput>(out: &mut D, x: u16, y: u16, trim: u16) -> Result<(), D::Error> {
+    let sky = rgb(178, 216, 226);
+    let hill = rgb(155, 181, 176);
+    let leaves = rgb(115, 163, 128);
     paint(
         out,
         &[
-            (26, 20, 74, 62, rgb(168, 105, 108)),
-            (29, 23, 68, 53, PAPER),
-            (35, 28, 54, 43, rgb(168, 191, 197)),
-            (36, 45, 52, 23, rgb(200, 208, 200)),
-            (57, 29, 3, 43, CREAM),
-            (34, 48, 56, 3, CREAM),
-            (22, 18, 82, 4, BROWN),
-            (29, 23, 13, 59, rgb(205, 137, 143)),
-            (32, 23, 3, 53, PEACH),
-            (83, 23, 15, 59, rgb(205, 137, 143)),
-            (89, 23, 3, 53, PEACH),
-            (27, 82, 74, 4, rgb(188, 123, 115)),
-            (117, 31, 32, 29, BROWN),
-            (120, 34, 26, 23, CREAM),
-            (127, 39, 5, 10, MINT),
-            (132, 44, 7, 6, PEACH),
-            (15, 128, 14, 74, rgb(166, 98, 83)),
-            (21, 121, 71, 45, BROWN),
-            (27, 132, 69, 31, PAPER),
-            (29, 135, 35, 19, CREAM),
-            (10, 158, 86, 34, rgb(182, 111, 120)),
-            (16, 156, 86, 29, rgb(224, 157, 158)),
-            (12, 185, 92, 12, rgb(166, 98, 83)),
-            (14, 196, 7, 11, BROWN),
-            (91, 196, 7, 11, BROWN),
-            (172, 151, 48, 45, rgb(179, 114, 96)),
-            (167, 149, 57, 6, rgb(157, 94, 81)),
-            (176, 162, 38, 15, rgb(216, 148, 129)),
-            (191, 168, 7, 3, CREAM),
-            (178, 120, 4, 30, BROWN),
-            (169, 110, 22, 16, rgb(246, 211, 145)),
-            (172, 105, 16, 7, CREAM),
-            (193, 139, 12, 9, PAPER),
-            (206, 141, 4, 4, PAPER),
-            (181, 188, 35, 3, BROWN),
-            (9, 214, 27, 6, rgb(170, 115, 133)),
-            (8, 221, 30, 5, PAPER),
-            (11, 227, 26, 5, rgb(166, 155, 166)),
-            (205, 219, 18, 16, BROWN),
-            (210, 198, 6, 22, rgb(114, 145, 113)),
-            (199, 201, 12, 7, MINT),
-            (217, 195, 12, 8, MINT),
-            (29, 240, 169, 38, rgb(221, 146, 154)),
-            (21, 247, 185, 24, rgb(221, 146, 154)),
-            (29, 251, 169, 15, rgb(235, 171, 171)),
-            (43, 273, 20, 8, rgb(158, 114, 137)),
-            (65, 277, 21, 8, rgb(158, 114, 137)),
-            (47, 273, 13, 4, CREAM),
-            (69, 277, 13, 4, CREAM),
-            (177, 282, 25, 3, PAPER),
-            (184, 279, 13, 4, PAPER),
-            (195, 277, 7, 4, PAPER),
+            (x, y, 77, 61, trim),
+            (x + 4, y + 4, 69, 51, CREAM),
+            (x + 7, y + 7, 63, 45, sky),
+            (x + 52, y + 13, 9, 7, PAPER),
+            (x + 42, y + 28, 12, 24, hill),
+            (x + 37, y + 34, 22, 18, hill),
+            (x + 32, y + 40, 32, 12, hill),
+            (x + 43, y + 28, 9, 5, PAPER),
+            (x + 7, y + 46, 63, 6, rgb(166, 189, 145)),
+            (x + 21, y + 29, 4, 23, rgb(133, 103, 91)),
+            (x + 23, y + 39, 10, 3, rgb(133, 103, 91)),
+            (x + 12, y + 24, 21, 12, leaves),
+            (x + 16, y + 20, 13, 17, leaves),
+            (x + 15, y + 25, 9, 5, rgb(150, 186, 139)),
+            (x + 37, y + 5, 3, 50, CREAM),
+            (x, y + 55, 77, 6, trim),
+            (x + 2, y + 55, 73, 2, PAPER),
+        ],
+    )
+}
+
+fn bedroom<D: PixelOutput>(out: &mut D) -> Result<(), D::Error> {
+    let rose = rgb(198, 129, 146);
+    let quilt = rgb(230, 163, 177);
+    let wood = rgb(174, 114, 100);
+    walls(
+        out,
+        rgb(250, 208, 199),
+        rgb(233, 179, 179),
+        rgb(245, 193, 172),
+    )?;
+    daylight_window(out, 22, 25, rose)?;
+    paint(
+        out,
+        &[
+            // Three-light chandelier.
+            (120, 0, 17, 4, wood),
+            (126, 4, 5, 23, wood),
+            (109, 25, 39, 4, wood),
+            (109, 19, 4, 9, wood),
+            (144, 19, 4, 9, wood),
+            (105, 16, 11, 6, rgb(255, 227, 180)),
+            (141, 16, 11, 6, rgb(255, 227, 180)),
+            (123, 17, 11, 7, CREAM),
+            (105, 17, 11, 2, PAPER),
+            (141, 17, 11, 2, PAPER),
+            (125, 18, 7, 2, PAPER),
+            // Wardrobe, then the bed and its bedside table.
+            (184, 54, 45, 136, wood),
+            (180, 51, 52, 8, rgb(205, 143, 125)),
+            (188, 60, 17, 119, rgb(223, 163, 141)),
+            (208, 60, 17, 119, rgb(223, 163, 141)),
+            (201, 111, 3, 11, CREAM),
+            (209, 111, 3, 11, CREAM),
+            (185, 183, 44, 5, rgb(146, 98, 91)),
+            (187, 190, 6, 8, wood),
+            (220, 190, 6, 8, wood),
+            (10, 105, 46, 63, wood),
+            (14, 108, 38, 42, rgb(218, 152, 131)),
+            (8, 151, 59, 52, wood),
+            (12, 148, 51, 45, PAPER),
+            (17, 142, 41, 18, CREAM),
+            (17, 159, 49, 37, rose),
+            (20, 162, 46, 24, quilt),
+            (20, 170, 45, 3, rgb(244, 191, 199)),
+            (20, 181, 45, 3, rgb(244, 191, 199)),
+            (10, 201, 6, 9, wood),
+            (59, 201, 6, 9, wood),
+            (10, 221, 38, 21, wood),
+            (8, 217, 42, 6, rgb(216, 151, 127)),
+            (14, 226, 30, 8, rgb(211, 147, 130)),
+            (23, 228, 10, 2, CREAM),
+            (13, 241, 4, 7, wood),
+            (41, 241, 4, 7, wood),
         ],
     )?;
-    for row in 0..2 {
-        for col in 0..5 {
-            let shade = [CREAM, PEACH, MINT][usize::from((row + col) % 3)];
-            out.fill(18 + 15 * col, 160 + 11 * row, 13, 9, shade)?;
-        }
+    // Stepped silhouette and short tufts keep the circular rug soft in perspective.
+    for (x, y, w, h) in [
+        (55, 232, 82, 43),
+        (46, 239, 100, 30),
+        (41, 246, 110, 15),
+        (66, 227, 60, 52),
+        (78, 223, 36, 60),
+    ] {
+        out.fill(x, y, w, h, rose)?;
+    }
+    for (x, y, w, h) in [
+        (57, 234, 78, 38),
+        (49, 243, 94, 15),
+        (69, 230, 54, 46),
+        (81, 227, 30, 52),
+    ] {
+        out.fill(x, y, w, h, quilt)?;
+    }
+    for (x, y) in [
+        (50, 247),
+        (52, 257),
+        (56, 263),
+        (62, 235),
+        (67, 270),
+        (79, 274),
+        (92, 276),
+        (108, 274),
+        (130, 266),
+        (139, 251),
+    ] {
+        out.fill(x, y, 4, 2, CREAM)?;
     }
     Ok(())
 }
 
 fn kitchen<D: PixelOutput>(out: &mut D) -> Result<(), D::Error> {
+    let honey = rgb(196, 146, 90);
+    let gold = rgb(231, 185, 114);
+    let clay = rgb(167, 107, 85);
+    let iron = rgb(94, 105, 109);
+    let enamel = rgb(118, 143, 146);
     walls(
         out,
-        rgb(248, 219, 162),
-        rgb(235, 188, 142),
-        rgb(237, 179, 150),
+        rgb(255, 237, 182),
+        rgb(244, 211, 147),
+        rgb(241, 202, 158),
     )?;
+    daylight_window(out, 78, 15, honey)?;
     paint(
         out,
         &[
-            (16, 31, 71, 60, BROWN),
-            (19, 34, 65, 54, rgb(181, 202, 185)),
-            (49, 34, 4, 55, CREAM),
-            (20, 58, 62, 4, CREAM),
-            (21, 93, 68, 7, PEACH),
-            (22, 107, 17, 15, BROWN),
-            (28, 98, 5, 12, MINT),
-            (119, 60, 104, 7, BROWN),
-            (126, 46, 15, 14, PAPER),
-            (150, 49, 14, 11, MINT),
-            (188, 43, 18, 17, PEACH),
-            (117, 131, 106, 51, rgb(172, 113, 84)),
-            (113, 126, 115, 9, PAPER),
-            (128, 141, 34, 29, rgb(221, 154, 113)),
-            (177, 141, 38, 29, rgb(221, 154, 113)),
-            (140, 147, 10, 3, CREAM),
-            (191, 147, 10, 3, CREAM),
-            (187, 102, 24, 23, rgb(170, 135, 143)),
-            (190, 99, 17, 5, PAPER),
-            (14, 168, 45, 26, rgb(181, 120, 97)),
-            (11, 163, 56, 7, PEACH),
-            (24, 155, 24, 7, CREAM),
-            (29, 150, 14, 6, rgb(224, 147, 109)),
-            (29, 246, 170, 29, rgb(234, 161, 149)),
-            (21, 254, 186, 15, rgb(234, 161, 149)),
-            (27, 267, 176, 4, CREAM),
+            // Pendant centered above the dining table.
+            (45, 0, 11, 3, clay),
+            (49, 3, 3, 32, clay),
+            (43, 33, 15, 5, honey),
+            (40, 37, 21, 5, gold),
+            (36, 42, 29, 5, gold),
+            (33, 47, 35, 3, honey),
+            (37, 49, 27, 3, CREAM),
+            (47, 52, 7, 3, PAPER),
+            // Refrigerator, sink and range.
+            (9, 76, 52, 116, honey),
+            (13, 72, 43, 116, CREAM),
+            (15, 75, 38, 36, PAPER),
+            (15, 115, 38, 66, rgb(249, 225, 180)),
+            (45, 93, 4, 12, honey),
+            (45, 122, 4, 15, honey),
+            (65, 138, 50, 51, gold),
+            (62, 133, 58, 8, honey),
+            (67, 132, 38, 5, iron),
+            (72, 132, 28, 3, rgb(174, 202, 200)),
+            (84, 119, 4, 13, iron),
+            (85, 118, 10, 4, iron),
+            (176, 125, 53, 69, iron),
+            (173, 120, 59, 8, enamel),
+            (178, 121, 17, 4, PLUM),
+            (205, 121, 17, 4, PLUM),
+            (179, 131, 47, 53, enamel),
+            (183, 145, 39, 35, iron),
+            (187, 151, 31, 24, rgb(69, 82, 91)),
+            (189, 147, 27, 3, PAPER),
+            (184, 135, 4, 4, PAPER),
+            (199, 135, 4, 4, PAPER),
+            (215, 135, 4, 4, PAPER),
+            (178, 93, 49, 13, enamel),
+            (184, 86, 37, 8, iron),
+            (177, 105, 51, 3, iron),
+            // Two chairs and the small table.
+            (14, 197, 8, 44, clay),
+            (14, 221, 24, 6, clay),
+            (32, 220, 5, 21, clay),
+            (74, 194, 8, 45, clay),
+            (60, 214, 21, 6, clay),
+            (62, 216, 5, 23, clay),
+            (31, 204, 38, 31, honey),
+            (24, 199, 53, 9, gold),
+            (26, 207, 48, 5, clay),
+            (32, 210, 6, 28, clay),
+            (63, 210, 6, 28, clay),
+            (39, 197, 19, 3, PAPER),
         ],
     )
 }
 
 fn bathroom<D: PixelOutput>(out: &mut D) -> Result<(), D::Error> {
+    let blue = rgb(147, 194, 211);
+    let shadow = rgb(112, 158, 177);
+    let water = rgb(178, 220, 231);
+    let pink = rgb(229, 168, 179);
+    let fold = rgb(201, 137, 155);
     walls(
         out,
-        rgb(197, 223, 209),
-        rgb(166, 206, 188),
-        rgb(209, 225, 210),
+        rgb(196, 226, 232),
+        rgb(166, 206, 220),
+        rgb(206, 228, 232),
     )?;
-    for y in (14..166).step_by(20) {
-        out.fill(0, y, 174, 1, CREAM)?;
+    for y in (16..166).step_by(21) {
+        out.fill(0, y, 183, 1, PAPER)?;
     }
-    for x in (10..174).step_by(22) {
-        out.fill(x, 15, 1, 150, CREAM)?;
+    for x in (10..183).step_by(24) {
+        out.fill(x, 16, 1, 150, PAPER)?;
     }
+    daylight_window(out, 86, 13, blue)?;
     paint(
         out,
         &[
-            (26, 29, 47, 55, rgb(138, 172, 166)),
-            (29, 32, 41, 49, rgb(188, 219, 218)),
-            (35, 39, 7, 30, CREAM),
-            (23, 121, 61, 10, PAPER),
-            (31, 131, 44, 20, rgb(171, 201, 193)),
-            (46, 151, 13, 39, CREAM),
-            (50, 108, 8, 13, rgb(149, 160, 166)),
-            (56, 108, 12, 4, rgb(149, 160, 166)),
-            (162, 69, 53, 4, BROWN),
-            (174, 73, 29, 42, PEACH),
-            (174, 100, 29, 4, PAPER),
-            (150, 165, 77, 34, rgb(159, 193, 185)),
-            (145, 159, 87, 11, PAPER),
-            (155, 158, 65, 6, rgb(173, 210, 210)),
-            (166, 146, 9, 12, rgb(240, 177, 121)),
-            (175, 150, 5, 4, BROWN),
-            (26, 244, 172, 33, PEACH),
-            (36, 249, 151, 23, rgb(241, 184, 175)),
+            // Sheer curtains and a plant on the sill.
+            (84, 11, 81, 3, shadow),
+            (88, 14, 10, 47, rgb(227, 242, 240)),
+            (92, 18, 3, 37, PAPER),
+            (152, 14, 9, 47, rgb(227, 242, 240)),
+            (155, 18, 3, 35, PAPER),
+            (135, 57, 12, 12, fold),
+            (140, 45, 3, 14, rgb(66, 121, 105)),
+            (133, 47, 8, 5, rgb(80, 146, 122)),
+            (142, 44, 8, 5, rgb(80, 146, 122)),
+            // Mirror, sink and towel rail.
+            (23, 38, 45, 48, shadow),
+            (27, 42, 37, 40, water),
+            (33, 48, 4, 20, PAPER),
+            (42, 109, 5, 16, shadow),
+            (46, 109, 9, 4, shadow),
+            (16, 122, 63, 9, PAPER),
+            (21, 131, 53, 13, blue),
+            (40, 144, 15, 36, CREAM),
+            (5, 91, 29, 4, shadow),
+            (9, 94, 17, 25, pink),
+            (9, 113, 17, 3, CREAM),
+            // Toilet and freestanding bath.
+            (12, 168, 23, 29, PAPER),
+            (10, 166, 27, 5, blue),
+            (14, 191, 42, 8, blue),
+            (18, 199, 34, 10, PAPER),
+            (23, 209, 22, 13, CREAM),
+            (19, 221, 30, 4, blue),
+            (158, 178, 74, 10, shadow),
+            (154, 174, 80, 10, PAPER),
+            (160, 176, 68, 5, water),
+            (160, 184, 69, 27, CREAM),
+            (165, 206, 59, 8, blue),
+            (169, 214, 7, 8, shadow),
+            (214, 214, 7, 8, shadow),
+            (186, 76, 50, 4, shadow),
+            (216, 81, 17, 114, pink),
+            (218, 83, 3, 107, fold),
+            (227, 83, 3, 108, fold),
+            (135, 234, 91, 34, fold),
+            (130, 239, 101, 24, fold),
+            (134, 241, 93, 20, pink),
+            (138, 238, 85, 26, pink),
+            (143, 241, 75, 2, CREAM),
+            (143, 260, 75, 2, CREAM),
         ],
     )
 }
@@ -1044,14 +1179,6 @@ impl<D: PixelOutput> PixelOutput for LargePet<'_, D> {
     type Error = D::Error;
     fn fill(&mut self, x: u16, y: u16, w: u16, h: u16, color: u16) -> Result<(), Self::Error> {
         self.0.fill(x * 2 - 108, y * 2 - 132, w * 2, h * 2, color)
-    }
-}
-
-struct FlippedPet<'a, D>(&'a mut D);
-impl<D: PixelOutput> PixelOutput for FlippedPet<'_, D> {
-    type Error = D::Error;
-    fn fill(&mut self, x: u16, y: u16, w: u16, h: u16, color: u16) -> Result<(), Self::Error> {
-        self.0.fill(WIDTH - x - w, HEIGHT - y - h, w, h, color)
     }
 }
 
@@ -1668,9 +1795,33 @@ mod tests {
         game.input(OpenCare);
         comparison.verify(&game);
         game.input(Confirm);
+        assert_eq!(game.room, 1);
+        assert_eq!(home_pose(&game).emotion, 0);
+        comparison.verify(&game);
+        game.input(Tick(ElapsedMillis::new(crate::game::CARE_ARRIVAL_MS)));
         let pose = home_pose(&game);
         assert_eq!(pose.emotion, 1);
         assert!(!pose.blink);
+        comparison.verify(&game);
+    }
+
+    #[test]
+    fn washing_shows_the_bath_before_the_pose_and_keeps_navigation_available() {
+        let mut game = Game::default();
+        let mut comparison = Comparison::new();
+        for event in [OpenCare, RotateRight, Confirm] {
+            game.input(event);
+            comparison.verify(&game);
+        }
+        assert_eq!(game.room, crate::game::BATH);
+        game.input(Tick(ElapsedMillis::new(crate::game::CARE_ARRIVAL_MS - 1)));
+        assert_eq!(home_pose(&game).emotion, 0);
+        comparison.verify(&game);
+        game.input(Tick(ElapsedMillis::new(1)));
+        assert_eq!(home_pose(&game).emotion, 7);
+        comparison.verify(&game);
+        game.input(OpenRooms);
+        assert!(matches!(game.screen, Screen::Rooms(_)));
         comparison.verify(&game);
     }
 
@@ -1791,6 +1942,31 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn room_beats_render_all_phases_and_yield_to_input() {
+        for room in 0..ROOMS.len() {
+            let mut game = Game::default();
+            game.room = room;
+            game.clock = 59_999;
+            let mut comparison = Comparison::new();
+            comparison.verify(&game);
+            for phase in 1..=8 {
+                game.clock = 60_000 + u32::from(phase - 1) * 300;
+                assert_eq!(home_pose(&game).ambient, phase);
+                comparison.verify(&game);
+            }
+            game.clock = 62_400;
+            assert_eq!(home_pose(&game).ambient, 0);
+            comparison.verify(&game);
+
+            game.clock = 120_300;
+            comparison.verify(&game);
+            game.input(OpenCare);
+            assert_eq!(home_pose(&game).ambient, 0);
+            comparison.verify(&game);
         }
     }
 
