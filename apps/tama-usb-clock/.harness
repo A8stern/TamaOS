@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+
+case "$1" in
+  setup) command -v cargo >/dev/null ;;
+  check) cargo clippy --locked -p tama-usb-clock --all-targets -- -D warnings ;;
+  test) cargo test --locked -p tama-usb-clock ;;
+  build) cargo build --locked -p tama-usb-clock ;;
+  *) echo "tama-usb-clock: unsupported action: $1" >&2; exit 2 ;;
+esac

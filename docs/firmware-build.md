@@ -32,6 +32,37 @@ seconds. After stopping `cat` with Ctrl+C, send `printf 'TIME?\n' >&3` and run
 `exec 3>&-`. The clock runs while the firmware is active. After reboot, a query
 returns `TAMA_TIME UNSET` until the Mac sends time again.
 
+### Automatic synchronization on macOS
+
+Build the host helper and find the serial identifier of the board connected
+through native USB:
+
+```sh
+cargo build --locked --release -p tama-usb-clock
+target/release/tama-usb-clock --list
+```
+
+Put the executable at a stable path under your user account. Copy the
+[LaunchAgent template](../apps/tama-usb-clock/com.tamaos.usb-clock.plist)
+to `~/Library/LaunchAgents/com.tamaos.usb-clock.plist` and fill in the executable
+path, board serial identifier, and log file path. Use absolute paths.
+
+```sh
+launchctl enable "gui/$(id -u)/com.tamaos.usb-clock"
+launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/com.tamaos.usb-clock.plist"
+```
+
+The agent checks the selected board at login and every ten seconds. It sends
+the Mac's time if the device clock is unset or differs by more than five
+seconds. It releases the serial port after each check and retries on a later
+run if the board is absent, still starting, or busy. Inspect the configured
+log file for successful synchronization. Run the following to turn it off:
+
+```sh
+launchctl disable "gui/$(id -u)/com.tamaos.usb-clock"
+launchctl bootout "gui/$(id -u)/com.tamaos.usb-clock"
+```
+
 ## Save checkpoints
 
 The playable firmware uses the checked-in partition table with a 24 KiB `tama_saves` region beginning at `0xfb0000`. The app and service partition offsets retain their original bounds. Use the root flash command so the firmware and its partition table stay together. The adapter rejects a missing, overlapping, encrypted, or mismatched save partition.

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.tamaos.usb-clock</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/absolute/path/to/tama-usb-clock</string>
+        <string>BOARD_USB_SERIAL</string>
+    </array>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>StartInterval</key>
+    <integer>10</integer>
+    <key>StandardOutPath</key>
+    <string>/absolute/path/to/tama-usb-clock.log</string>
+    <key>StandardErrorPath</key>
+    <string>/absolute/path/to/tama-usb-clock.log</string>
+</dict>
+</plist>
