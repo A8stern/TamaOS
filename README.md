@@ -1,59 +1,107 @@
 # TamaOS
 
-TamaOS — проект настольного тамагочи и мини-консоли на ESP32-S3, программируемой на Rust.
+<p align="center">
+  <strong>A tiny world that lives on your desk.</strong>
+</p>
 
-## Первая версия
+<p align="center">
+  Virtual pet · 6 residents · 3 rooms · 7 mini-games · 3 save slots
+</p>
 
-- ESP32-S3-DevKitC-1 N16R8: 16 МБ Flash и 8 МБ PSRAM.
-- Цветной SPI-экран ST7789V 2,4″, 240 × 320.
-- Физические кнопки и энкодер с нажатием.
-- Программно генерируемые звуки через пассивный зуммер.
-- Питание через USB; аккумулятор и корпус пока не входят в прототип.
-- Сборка без пайки на макетной плате с проводами Dupont.
+<p align="center">
+  <img src="docs/assets/readme-home.png" width="180" alt="Tung Tung Sahur in the bedroom">
+  <img src="docs/assets/readme-care.png" width="180" alt="TamaOS care screen">
+  <img src="docs/assets/readme-kitty-bath.png" width="180" alt="Hello Kitty in the bathroom">
+  <img src="docs/assets/readme-snake.png" width="180" alt="The wood-chip Snake mini-game">
+</p>
 
-Полный состав заказанных компонентов, артикулы Ozon, цены, электрические ограничения и план первичной проверки находятся в [docs/tamagotchi-components.md](docs/tamagotchi-components.md).
+<p align="center"><sub>Actual TamaOS frames at the display's native 240 × 320 resolution.</sub></p>
 
-## Задумка программного обеспечения
+TamaOS is a cozy, slightly strange virtual-pet game and pocket mini-console
+built in Rust. Hang out with Tung Tung Sahur and the rest of the household,
+look after their needs, move between rooms, catch their little reactions, and
+drop into a mini-game whenever the house gets too quiet.
 
-Первая прошивка должна запускаться сразу после включения и постепенно вырасти в оболочку TamaOS:
+It plays in a macOS simulator and is designed for a physical ESP32-S3 device
+with a portrait ST7789V screen, a rotary encoder, and buttons. Both versions
+share the same small pixel world and the same game rules.
 
-- главный экран и меню;
-- виртуальный питомец с состоянием и сохранениями;
-- ввод с кнопок и энкодера;
-- графика и анимации;
-- простые звуки и мелодии;
-- мини-игры, собранные вместе с прошивкой;
-- в перспективе — модульная система игр и, при необходимости, загрузка ресурсов с внешнего носителя.
+## One little loop, a lot of personality
 
-Предполагаемый Rust-стек: `esp-hal`, `embedded-graphics`, `mipidsi` и интерфейсы `embedded-storage`. Окончательный выбор между bare-metal-подходом и ESP-IDF пока не сделан.
+| 👀 Hang out | ❤️ Take care | 🏠 Explore | 🎮 Play |
+| :---: | :---: | :---: | :---: |
+| Watch residents blink, react, get hungry, and surprise you. | Feed them, wash them, and keep an eye on satiety, cleanliness, and mood. | Move through the bedroom, kitchen, and bathroom or invite another resident over. | Pick one of seven quick games, earn a mood boost, and come home. |
 
-## Ближайшие шаги
+There is no daily punishment and no mandatory finish line. TamaOS is meant to
+be easy to check for thirty seconds and just as easy to leave running while a
+resident quietly does something odd in the background.
 
-1. После получения заказа сверить маркировку и сфотографировать обе стороны модулей.
-2. Подтвердить распиновку ESP32-S3, экрана, зуммера и платы ULN2003.
-3. Назначить безопасные GPIO для SPI, энкодера, кнопок и PWM.
-4. По отдельности проверить экран, управление и звук.
-5. Объединить драйверы в минимальную прошивку TamaOS.
+## Meet the household
 
-До физической проверки не следует считать универсальные схемы из интернета точной распиновкой полученных модулей.
+Tung Tung Sahur shares the house with Hello Kitty, Freddy Bear, Minion,
+Cartman, and Butters. Every resident keeps their own care state, animations,
+and progress. The visit flow lets you discover familiar faces and switch the
+active resident without leaving the shared home.
 
-## Разработка
+The current toy includes:
 
-Уже можно поиграть на Mac без подключённой платы. Из корня проекта:
+- three persistent needs: satiety, cleanliness, and mood;
+- feeding and washing scenes with resident-specific animation;
+- ambient reactions, blinking, hunger cues, and room activity;
+- three save slots with autosave, integrity checks, and save migration;
+- seven mini-games with short rounds and encoder-friendly controls.
+
+## Seven ways to play
+
+| Mini-game | The idea |
+| --- | --- |
+| **Reaction** | Wait for the signal and press at the right moment. |
+| **Catch Food** | Move the basket and catch falling snacks. |
+| **Snake** | Grow a wooden tail by collecting chips. |
+| **Rhythm** | Follow a visual beat and hit the timing. |
+| **Sneak** | Move carefully without waking the bear. |
+| **Paper Plane** | Change lanes and dodge incoming obstacles. |
+| **Chef Sahur** | Remember the recipe and choose the ingredients. |
+
+Games are deliberately small: start quickly, play a short round, collect the
+mood reward, and return to the resident without breaking the care loop.
+
+## Play on macOS
+
+From the repository root:
 
 ```sh
 cargo run --locked -p tama-sim
 ```
 
-Первый поворот крутилки открывает меню. В симуляторе поворот — стрелки влево/вправо, нажатие крутилки — Enter, три отдельные кнопки — 1 («Назад», также Esc), 2 («Уход»), 3 («Комнаты»). V вызывает визит, стрелки перебирают знакомых жильцов, Enter выбирает активного. В общем доме живут Сахур, Хеллоу Китти, медведь-артист Бас, Миньон, Картман и Баттерс. У каждого своя сытость, чистота и настроение. Умывание в меню ухода переносит питомца в ванную, а игры поднимают настроение.
+Progress is saved automatically under `.tamaos/`.
 
-See [Simulator title screen and saves](docs/simulator-saves.md) for the three save slots, controls, and a smoke test that leaves saves untouched.
+| Input | Action |
+| --- | --- |
+| Left / Right | Turn the encoder |
+| Enter | Press the encoder |
+| `1` or Escape | Back |
+| `2` | Open Care |
+| `3` | Open Rooms |
+| `V` | Invite or switch residents |
 
-See the [macOS simulator test runner](docs/macos-test-runner.md) for batch testing and Codex MCP controls.
+For save-slot behavior, replacement confirmation, and recovery rules, see
+[Simulator title screen and saves](docs/simulator-saves.md).
 
-Этапы и аппаратные проверки записаны в [плане](docs/plan.md). See the [macOS toolchain setup guide](docs/step-6-toolchain.md) and [ESP32-S3 boot probe](spikes/esp32s3-boot/README.md).
+## Made for a tiny screen
 
-Общие команды проекта не зависят от языка конкретного подпроекта:
+The interface is drawn for a vertical 240 × 320 RGB565 canvas. Pet rules and
+time live in `tama-domain`; navigation, mini-games, view state, and pixel art
+live in the portable `no_std` crate `tama-ui`. The macOS simulator supplies a
+window, keyboard input, and file saves, while the ESP32-S3 build connects the
+same portable code to the display and physical controls.
+
+This keeps the important parts of TamaOS — care rules, rooms, games, saves,
+and rendering — playable and testable without changing the personality of the
+device version.
+
+<details>
+<summary><strong>Development commands</strong></summary>
 
 ```sh
 make setup
@@ -63,6 +111,17 @@ make build
 make ci
 ```
 
-Контракт harness и правила регистрации будущих Rust, Python, JavaScript или других подпроектов описаны в [harness/README.md](harness/README.md).
+Run a smoke test without reading or writing saves:
 
-Правила находятся в `crates/tama-domain`, общий интерфейс и мини-игры — в `crates/tama-ui`, окно Mac — в `apps/tama-sim`. Границы описаны в [архитектуре Rust](docs/languages/rust/architecture.md).
+```sh
+cargo run --locked -p tama-sim -- --smoke-test
+```
+
+</details>
+
+## Read more
+
+- [Game design and creative direction](docs/game-design.md)
+- [Visual design](docs/design.md)
+- [Project architecture](docs/architecture.md)
+- [ESP32-S3 firmware build](docs/firmware-build.md)
