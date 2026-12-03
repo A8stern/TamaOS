@@ -86,6 +86,7 @@ impl<D: PixelOutput> PixelOutput for Clip<'_, D> {
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 struct HomePose {
     bounce: u16,
+    motion: u8,
     blink: bool,
     flip: bool,
     asleep: bool,
@@ -663,6 +664,13 @@ fn home_pose(game: &Game) -> HomePose {
         0
     };
     let blink = sleeping || (idle && !acting && game.clock % 4_600 >= 4_480);
+    let motion = if matches!(game.message, 1 | 7) {
+        (game.clock / 180 % 5) as u8
+    } else if idle && !acting {
+        (game.clock / 3_000 % 4) as u8
+    } else {
+        0
+    };
     let emotion = if game.message != 0 {
         game.message
     } else if acting && game.room == 1 {
@@ -676,6 +684,7 @@ fn home_pose(game: &Game) -> HomePose {
     };
     HomePose {
         bounce,
+        motion,
         blink,
         flip: game.pet == 0 && jumping && (250..550).contains(&phase),
         asleep: sleeping,
@@ -693,6 +702,7 @@ fn home<D: PixelOutput>(frame: &VisualFrame, out: &mut D) -> Result<(), D::Error
     }
     let HomePose {
         bounce,
+        motion,
         blink,
         flip,
         asleep,
@@ -702,13 +712,19 @@ fn home<D: PixelOutput>(frame: &VisualFrame, out: &mut D) -> Result<(), D::Error
     } = frame.pose;
     out.fill(68, 249, 112, 6, rgb(163, 104, 111))?;
     out.fill(79, 255, 92, 3, rgb(175, 116, 119))?;
+    let idle_bounce = if bounce == 0 && motion == 1 {
+        1
+    } else {
+        bounce
+    };
     if flip {
         hero(&mut FlippedPet(out), bounce, false, 1)?;
     } else if frame.pet == 0 {
-        hero(out, bounce, blink, emotion)?;
+        hero(out, idle_bounce, blink, emotion)?;
     } else {
-        pet(&mut LargePet(out), frame.pet, 0, blink, emotion)?;
+        pet(&mut LargePet(out), frame.pet, motion, blink, emotion)?;
     }
+    care_motion(out, emotion, motion)?;
     if hat {
         out.fill(103, 92, 34, 8, PLUM)?;
         out.fill(108, 82, 24, 10, MINT)?;
@@ -1050,14 +1066,19 @@ impl<D: PixelOutput> PixelOutput for GuestPet<'_, D> {
 fn pet<D: PixelOutput>(
     out: &mut D,
     kind: usize,
-    pose: u16,
+    motion: u8,
     blink: bool,
     message: u8,
 ) -> Result<(), D::Error> {
-    let y = 116 + pose * 2;
+    let bob = match motion {
+        1 | 3 => 1,
+        2 => 2,
+        _ => 0,
+    };
+    let y = 116 + bob;
     match kind {
         1 => kitty(out, y, blink, message),
-        2 => stage_bear(out, y, blink, message),
+        2 => freddy(out, y, blink, message),
         3 => minion(out, y, blink, message),
         4 => cartman(out, y, blink, message),
         5 => butters(out, y, blink, message),
@@ -1081,27 +1102,57 @@ fn pet<D: PixelOutput>(
     }
 }
 
+fn care_motion<D: PixelOutput>(out: &mut D, message: u8, frame: u8) -> Result<(), D::Error> {
+    let frame = u16::from(frame.min(4));
+    match message {
+        1 => {
+            out.fill(174 - frame * 4, 176 - frame * 3, 12, 4, BROWN)?;
+            out.fill(177 - frame * 4, 171 - frame * 3, 7, 6, PEACH)?;
+            out.fill(181 - frame * 3, 166 - frame * 2, 3, 3, CREAM)
+        }
+        7 => {
+            for (x, y, size) in [
+                (72 + frame * 3, 171 - frame * 2, 5),
+                (164 - frame * 2, 151 + frame * 3, 7),
+                (180 - frame * 4, 194 - frame, 4),
+            ] {
+                out.fill(x, y, size, size, PAPER)?;
+                out.fill(
+                    x + 1,
+                    y + 1,
+                    size.saturating_sub(2),
+                    size.saturating_sub(2),
+                    MINT,
+                )?;
+            }
+            Ok(())
+        }
+        _ => Ok(()),
+    }
+}
+
 fn kitty<D: PixelOutput>(out: &mut D, y: u16, blink: bool, message: u8) -> Result<(), D::Error> {
     let ink = rgb(83, 54, 70);
+    let outline = rgb(181, 126, 141);
     let red = rgb(211, 58, 82);
     let dress = rgb(210, 85, 107);
     paint(
         out,
         &[
-            (90, y + 40, 49, 21, ink),
+            (90, y + 40, 49, 21, outline),
             (95, y + 42, 39, 17, dress),
             (91, y + 47, 9, 7, PAPER),
             (129, y + 47, 9, 7, PAPER),
-            (96, y + 60, 13, 6, ink),
-            (120, y + 60, 13, 6, ink),
+            (96, y + 60, 13, 6, outline),
+            (120, y + 60, 13, 6, outline),
             (98, y + 59, 9, 5, PAPER),
             (122, y + 59, 9, 5, PAPER),
-            (85, y + 3, 15, 16, ink),
+            (85, y + 3, 15, 16, outline),
             (88, y, 9, 15, PAPER),
-            (126, y + 3, 15, 16, ink),
+            (126, y + 3, 15, 16, outline),
             (129, y, 9, 15, PAPER),
-            (81, y + 12, 66, 29, ink),
-            (86, y + 7, 56, 39, ink),
+            (83, y + 12, 62, 27, outline),
+            (86, y + 8, 56, 36, outline),
             (86, y + 13, 57, 24, PAPER),
             (90, y + 10, 49, 31, PAPER),
             (120, y + 3, 9, 11, red),
@@ -1127,30 +1178,22 @@ fn kitty<D: PixelOutput>(out: &mut D, y: u16, blink: bool, message: u8) -> Resul
     Ok(())
 }
 
-fn stage_bear<D: PixelOutput>(
-    out: &mut D,
-    y: u16,
-    blink: bool,
-    message: u8,
-) -> Result<(), D::Error> {
+fn freddy<D: PixelOutput>(out: &mut D, y: u16, blink: bool, message: u8) -> Result<(), D::Error> {
     let ink = rgb(59, 37, 48);
     let fur = rgb(161, 101, 71);
     let light = rgb(195, 133, 86);
     let muzzle = rgb(219, 164, 108);
-    let vest = rgb(91, 78, 133);
+    let hat = rgb(48, 37, 43);
     paint(
         out,
         &[
             (87, y + 42, 55, 21, ink),
-            (90, y + 43, 49, 16, vest),
+            (90, y + 43, 49, 16, fur),
             (94, y + 61, 15, 6, ink),
             (122, y + 61, 15, 6, ink),
-            (98, y + 49, 34, 11, rgb(130, 107, 165)),
-            (105, y + 46, 8, 5, rgb(224, 150, 119)),
-            (117, y + 46, 8, 5, rgb(224, 150, 119)),
-            (113, y + 47, 4, 3, ink),
-            (110, y + 54, 3, 3, PAPER),
-            (117, y + 54, 3, 3, PAPER),
+            (101, y + 48, 11, 8, hat),
+            (118, y + 48, 11, 8, hat),
+            (111, y + 50, 8, 4, hat),
             (85, y + 6, 16, 16, ink),
             (127, y + 6, 16, 16, ink),
             (88, y + 8, 11, 12, fur),
@@ -1170,10 +1213,10 @@ fn stage_bear<D: PixelOutput>(
             (107, y + 37, 1, 1, fur),
             (122, y + 36, 2, 2, fur),
             (127, y + 37, 1, 1, fur),
-            (97, y + 5, 35, 6, ink),
-            (102, y - 3, 25, 11, ink),
-            (105, y - 2, 4, 9, vest),
-            (104, y + 4, 21, 2, MINT),
+            (97, y + 5, 35, 6, hat),
+            (102, y - 3, 25, 11, hat),
+            (105, y - 2, 4, 9, rgb(78, 60, 67)),
+            (104, y + 4, 21, 2, rgb(124, 76, 65)),
             (143, y + 42, 7, 17, fur),
             (147, y + 35, 5, 17, ink),
             (144, y + 31, 11, 7, rgb(183, 158, 196)),
@@ -1185,7 +1228,7 @@ fn stage_bear<D: PixelOutput>(
         } else {
             out.fill(x, y + 24, 11, 7, ink)?;
             out.fill(x + 1, y + 25, 8, 5, CREAM)?;
-            out.fill(x + 4, y + 25, 4, 5, rgb(184, 123, 59))?;
+            out.fill(x + 4, y + 25, 4, 5, rgb(91, 142, 177))?;
             out.fill(x + 5, y + 26, 2, 3, ink)?;
         }
     }
@@ -1336,7 +1379,7 @@ fn butters<D: PixelOutput>(out: &mut D, y: u16, blink: bool, message: u8) -> Res
         } else {
             out.fill(x + 2, y + 19, 7, 14, PAPER)?;
             out.fill(x, y + 21, 11, 10, PAPER)?;
-            out.fill(x + 5, y + 24, 3, 4, ink)?;
+            out.fill(x + 4, y + 24, 3, 4, ink)?;
         }
     }
     let mouth_y = y + 36;
@@ -1345,12 +1388,14 @@ fn butters<D: PixelOutput>(out: &mut D, y: u16, blink: bool, message: u8) -> Res
             out.fill(110, mouth_y - 2, 8, 4, ink)?;
             out.fill(112, mouth_y, 4, 2, PEACH)
         }
-        2 | 9 => {
+        2 => {
             out.fill(110, mouth_y - 1, 7, 2, ink)?;
             out.fill(117, mouth_y, 2, 2, ink)
         }
+        9 => out.fill(111, mouth_y, 6, 2, ink),
         _ => {
-            out.fill(110, mouth_y, 7, 1, ink)?;
+            out.fill(111, mouth_y, 6, 1, ink)?;
+            out.fill(110, mouth_y - 1, 2, 1, ink)?;
             out.fill(117, mouth_y - 1, 2, 1, ink)
         }
     }
@@ -1631,6 +1676,37 @@ mod tests {
                 idle != comparison.full.0,
                 "resident {pet} has no visible hunger cue"
             );
+        }
+    }
+
+    #[test]
+    fn every_resident_has_idle_feeding_and_washing_motion() {
+        for pet in 0..PETS.len() {
+            let mut game = Game::default();
+            game.pet = pet;
+
+            game.clock = 0;
+            let mut idle = Image(vec![0; usize::from(WIDTH) * usize::from(HEIGHT)]);
+            draw(&game, &mut idle).unwrap();
+            game.clock = 3_000;
+            let mut moved = Image(vec![0; usize::from(WIDTH) * usize::from(HEIGHT)]);
+            draw(&game, &mut moved).unwrap();
+            assert_ne!(idle.0, moved.0, "resident {pet} has no idle motion");
+
+            for message in [1, 7] {
+                let mut frames = vec![];
+                game.message = message;
+                for frame in 0..5 {
+                    game.clock = frame * 180;
+                    let mut image = Image(vec![0; usize::from(WIDTH) * usize::from(HEIGHT)]);
+                    draw(&game, &mut image).unwrap();
+                    assert!(
+                        !frames.contains(&image.0),
+                        "resident {pet} repeats care frame {frame}"
+                    );
+                    frames.push(image.0);
+                }
+            }
         }
     }
 
