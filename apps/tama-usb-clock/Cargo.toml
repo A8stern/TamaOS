@@ -1,0 +1,9 @@
+[package]
+name = "tama-usb-clock"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+# USB identity, exclusive port access, and serial I/O timeouts.
+serialport = { version = "4.10.1", default-features = false }

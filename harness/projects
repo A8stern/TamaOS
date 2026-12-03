@@ -2,3 +2,4 @@
 domain	crates/tama-domain
 simulator	apps/tama-sim
 firmware	spikes/esp32s3-boot
+usb-clock	apps/tama-usb-clock
