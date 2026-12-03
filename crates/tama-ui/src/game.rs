@@ -161,8 +161,34 @@ impl Game {
         matches!(bytes, [payload @ .., a, b] if payload.first().is_some_and(|&version| version > SAVE_VERSION) && crc16(payload) == u16::from_le_bytes([*a, *b]))
     }
 
-    pub(crate) fn needs(&self) -> PetState {
+    /// Current needs of the active resident.
+    pub fn needs(&self) -> PetState {
         self.pets[self.pet]
+    }
+
+    /// Stable screen name for host diagnostics.
+    pub fn screen_name(&self) -> &'static str {
+        match self.screen {
+            Screen::Home => "home",
+            Screen::Actions(_) => "actions",
+            Screen::Care(_) => "care",
+            Screen::Menu(_) => "games",
+            Screen::Rooms(_) => "rooms",
+            Screen::Guest(_) => "guest",
+            Screen::Reaction { .. } => "reaction",
+            Screen::Catch { .. } => "catch",
+            Screen::Snake { .. } => "snake",
+            Screen::Rhythm { .. } => "rhythm",
+            Screen::Sneak { .. } => "sneak",
+            Screen::Delivery { .. } => "delivery",
+            Screen::Recipe { .. } => "recipe",
+            Screen::Result { .. } => "result",
+        }
+    }
+
+    /// Index of the active room.
+    pub fn active_room(&self) -> usize {
+        self.room
     }
 
     pub fn input(&mut self, event: InputEvent) {
