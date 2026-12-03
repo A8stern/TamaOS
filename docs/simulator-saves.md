@@ -11,3 +11,7 @@ The original `.tamaos/pet.save` is slot 1. Slots 2 and 3 use `.tamaos/pet-2.save
 Older snapshots retain their existing migration rules. If the simulator cannot remember the selected slot, it lets you play and displays a warning in the window title. Use Saves to select a slot explicitly next time.
 
 `cargo run --locked -p tama-sim -- --smoke-test` opens the title briefly without accessing the saves.
+
+## Automated regression journey
+
+Run `make test PROJECT=simulator` for the focused host suite or `make ci` for the same repository-wide checks used by GitHub Actions. The simulator tests drive semantic input through feeding, washing, return to the title, Continue, a forced production save checkpoint, and a fresh-session restore. Test saves use isolated temporary directories and never touch `.tamaos`.
