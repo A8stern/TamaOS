@@ -15,6 +15,18 @@
 - **D28.** Физическое управление — крутилка со встроенным нажатием и три отдельные кнопки в ряд. Нажатие крутилки даёт отдельную команду. В меню вращение меняет фокус, в мини-игре может напрямую двигать персонажа или объект. У экранных кнопок сохраняем окантовку; постоянную сетку из шести действий и верхнюю шапку убираем из комнаты.
 - Проверяем дизайн в родном разрешении 240 × 320. Увеличенное окно Mac помогает смотреть детали, а читаемость оцениваем на исходном размере.
 
+## Next-release art handoff
+
+The [next-release creative brief](game-design.md#next-release-creative-brief) defines the care loop. Review each pack at 240 × 320 and supply a preview, the palette and dimensions, the layer or frame inventory, and estimated asset bytes for firmware integration.
+
+| Owner | Deliverable |
+| --- | --- |
+| [TAM-6](https://linear.app/tamaos/issue/TAM-6) | A warm pink-peach bedroom in three-quarter view. Use lived-in props and soft contrast behind the face to keep large Sahur in focus. Show how one short household gag fits around the furniture. Preview the idle scene and the visible Care controls. |
+| [TAM-8](https://linear.app/tamaos/issue/TAM-8) | A distinct, mint-toned bathroom with clear washing space and a sunny kitchen with clear feeding space. Use the bedroom as a visual reference. Show where the resident and Care controls sit in each room and how each destination reads before the action starts. |
+| [TAM-9](https://linear.app/tamaos/issue/TAM-9) | Review Sahur first in motion. Supply a subtle idle loop, a readable hunger cue, one ambient gag pose sequence, and at least five distinct frames each for feeding and washing. Include playback timing, sprite bounds, anchors, transparency, and fallback poses for the roster. Coordinate placement and palette with the room artists. |
+
+Use the existing reaction priority in the previews: care action, then care cue, then ambient motion. Check facial contrast and action readability after RGB565 conversion. [TAM-30](https://linear.app/tamaos/issue/TAM-30) owns the runtime room transitions and asset integration.
+
 ## Первый вариант для обсуждения
 
 | Роль | Пробный цвет |
