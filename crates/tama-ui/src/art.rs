@@ -1384,15 +1384,28 @@ fn butters<D: PixelOutput>(out: &mut D, y: u16, blink: bool, message: u8) -> Res
     }
     let mouth_y = y + 36;
     match message {
-        1 | 7 => {
-            out.fill(110, mouth_y - 2, 8, 4, ink)?;
-            out.fill(112, mouth_y, 4, 2, PEACH)
+        1 => {
+            out.fill(110, mouth_y - 1, 2, 1, ink)?;
+            out.fill(117, mouth_y - 1, 2, 1, ink)?;
+            out.fill(111, mouth_y, 7, 2, ink)?;
+            out.fill(113, mouth_y + 2, 3, 1, ink)
         }
         2 => {
-            out.fill(110, mouth_y - 1, 7, 2, ink)?;
-            out.fill(117, mouth_y, 2, 2, ink)
+            out.fill(113, mouth_y - 1, 3, 1, ink)?;
+            out.fill(112, mouth_y, 5, 2, ink)?;
+            out.fill(113, mouth_y + 2, 3, 1, ink)
         }
-        9 => out.fill(111, mouth_y, 6, 2, ink),
+        7 => {
+            out.fill(99, y + 32, 4, 2, PEACH)?;
+            out.fill(125, y + 32, 4, 2, PEACH)?;
+            out.fill(109, mouth_y - 1, 2, 1, ink)?;
+            out.fill(118, mouth_y - 1, 2, 1, ink)?;
+            out.fill(110, mouth_y, 9, 2, ink)
+        }
+        9 => {
+            out.fill(111, mouth_y, 6, 1, ink)?;
+            out.fill(116, mouth_y - 1, 3, 1, ink)
+        }
         _ => {
             out.fill(111, mouth_y, 6, 1, ink)?;
             out.fill(110, mouth_y - 1, 2, 1, ink)?;
