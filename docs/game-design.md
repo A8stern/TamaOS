@@ -37,11 +37,11 @@
 
 ## Next-release creative brief
 
-The next release gives players a reason to return to Sahur: he moves and reacts on his own, and the bedroom, kitchen, and bathroom give his daily routine a recognizable home. The tone is cozy absurdity. Face, silhouette, and gesture carry the humor and care cues in silence.
+The first playable MVP proved that TamaOS works. The next release improves that working experience by finishing animations for all six residents and refining the bedroom, kitchen, and bathroom around the existing care loop. Keep the cozy, absurd tone. Face, silhouette, and gesture carry humor and care cues in silence.
 
 ### Player loop and acceptance
 
-1. **Notice Sahur.** Enter the bedroom with the controls tucked away. Watch a subtle idle loop and catch one short household gag. At native size the room feels inhabited and Sahur remains the focal point. Rotate or press during an ambient reaction and confirm that controls respond immediately.
+1. **Notice the resident.** Enter the bedroom with the controls tucked away. At native size, watch the resident's idle loop and rotate or press during an ambient reaction to confirm that controls respond immediately. Check all six residents, including their idle motion, feeding, and washing. Check the bedroom gag with Sahur.
 2. **Care for him.** Open Care and check satiety, cleanliness, and mood. Start feeding from outside the kitchen, then start washing from outside the bathroom. In each case the destination must be visible before the care animation starts. Each action has at least five distinct frames. The care animation takes priority over an ambient gag or a hunger cue.
 3. **Play and return.** Complete one short round of an existing mini-game and return to the room. Keep the existing hunger gate, mood reward, and Back behavior. Use the existing save flow, restart, and resume the same resident and saved care progress.
 
@@ -53,10 +53,10 @@ The questionnaire below is historical. Each group records the disposition of tho
 
 | Questions | Release decision |
 | --- | --- |
-| G01–G03, G32 | Watching Sahur, caring for him, and playing a short round form the return loop. A player can stop after a glance or one care action. The first minute should make the idle behavior and the route into Care visible during a walkthrough. |
+| G01–G03, G32 | The first MVP succeeded by working as a playable toy. For this follow-up, preserve the working care, game, and save loop and improve animation across the roster. A player can stop after a glance or one care action. |
 | G04–G05, G07–G08 | Retain the three care stats, current balance and hunger gate, and time progression while powered. Absence carries no penalty. Revisit balance and offline time later. |
 | G06, G09 | Defer food variety, recipes, and scheduled sleep or time-of-day events. A sleepy pose can remain an ambient animation. |
-| G10–G12, G14, G26 | Keep shared-home play, the current roster, and existing visit behavior. Sahur gets the first animation pass. Defer natural visit timing, scene replay, and deeper resident-specific rules or relationship progression. |
+| G10–G12, G14, G26 | Keep shared-home play and existing visit behavior. Finish the animation pass for all six residents. Defer natural visit timing, scene replay, and deeper resident-specific rules or relationship progression. |
 | G13, G25, G31 | Show Sahur as expressive, domestic, and a little odd through nonverbal reactions. Use the existing visual direction and original household gags. Defer dialogue style, further references, and broader humor experiments. |
 | G15–G18 | Finish the bedroom, kitchen, and bathroom. Keep the open-ended care loop. Defer room editing, placeable trophies, outside locations, and scheduled story events. |
 | G19–G21 | Keep the current games and controls. A short existing round proves the loop. Defer new games and changes to individual games, difficulty, and records. |
