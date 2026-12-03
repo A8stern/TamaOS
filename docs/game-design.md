@@ -35,6 +35,37 @@
 - Пока сытость на пороге G04 или ниже, питомец может показывать голодную гримасу в комнате. В симуляторе первый интервал между показами — 30 секунд, сама гримаса длится 1,75 секунды. Попытка начать игру при голоде сразу получает отклик и заново запускает интервал. Уход и навигация доступны во время любой реакции.
 - В симуляторе проверяем три случая: ввод во время моргания сразу меняет экран или запускает действие, голодная гримаса прерывает фоновую сценку, а без кормления просьба появляется снова только после паузы. На плате этот же сценарий можно повторить через [USB-диагностику](design.md#вывод-на-st7789-и-диагностика) и отдельно проверить физические кнопки и крутилку.
 
+## Next-release creative brief
+
+The first playable MVP proved that TamaOS works. The next release improves that working experience by finishing animations for all six residents and refining the bedroom, kitchen, and bathroom around the existing care loop. Keep the cozy, absurd tone. Face, silhouette, and gesture carry humor and care cues in silence.
+
+### Player loop and acceptance
+
+1. **Notice the resident.** Enter the bedroom with the controls tucked away. At native size, watch the resident's idle loop and rotate or press during an ambient reaction to confirm that controls respond immediately. Check all six residents, including their idle motion, feeding, and washing. Check the bedroom gag with Sahur.
+2. **Care for him.** Open Care and check satiety, cleanliness, and mood. Start feeding from outside the kitchen, then start washing from outside the bathroom. In each case the destination must be visible before the care animation starts. Each action has at least five distinct frames. The care animation takes priority over an ambient gag or a hunger cue.
+3. **Play and return.** Complete one short round of an existing mini-game and return to the room. Keep the existing hunger gate, mood reward, and Back behavior. Use the existing save flow, restart, and resume the same resident and saved care progress.
+
+Use the simulator for this walkthrough, including native-size playback. [TAM-30](https://linear.app/tamaos/issue/TAM-30) owns integration and the firmware build, asset footprint, and display checks. [TAM-36](https://linear.app/tamaos/issue/TAM-36) owns simulator acceptance and save recovery.
+
+### Questionnaire decisions for this release
+
+The questionnaire below is historical. Each group records the disposition of those questions for this release.
+
+| Questions | Release decision |
+| --- | --- |
+| G01–G03, G32 | The first MVP succeeded by working as a playable toy. For this follow-up, preserve the working care, game, and save loop and improve animation across the roster. A player can stop after a glance or one care action. |
+| G04–G05, G07–G08 | Retain the three care stats, current balance and hunger gate, and time progression while powered. Absence carries no penalty. Revisit balance and offline time later. |
+| G06, G09 | Defer food variety, recipes, and scheduled sleep or time-of-day events. A sleepy pose can remain an ambient animation. |
+| G10–G12, G14, G26 | Keep shared-home play and existing visit behavior. Finish the animation pass for all six residents. Defer natural visit timing, scene replay, and deeper resident-specific rules or relationship progression. |
+| G13, G25, G31 | Show Sahur as expressive, domestic, and a little odd through nonverbal reactions. Use the existing visual direction and original household gags. Defer dialogue style, further references, and broader humor experiments. |
+| G15–G18 | Finish the bedroom, kitchen, and bathroom. Keep the open-ended care loop. Defer room editing, placeable trophies, outside locations, and scheduled story events. |
+| G19–G21 | Keep the current games and controls. A short existing round proves the loop. Defer new games and changes to individual games, difficulty, and records. |
+| G22–G24, G27 | Keep mood as the existing gameplay reward. Defer currency, shop, wardrobe, new collectibles and secrets, and a collection journal. |
+| G28–G29 | Retain the current save and navigation flows. In the simulator, use the existing three slots and title menu. Defer guest mode, export, and new control gestures. [Simulator saves](simulator-saves.md) |
+| G30 | Keep the loop readable in silence. Defer audio. |
+
+Networking is also deferred. The sticker and expanded odd reactions in [TAM-32](https://linear.app/tamaos/issue/TAM-32) are outside this release's walkthrough. The ambient gag uses the existing short-reaction direction.
+
 ## Вопросы про игру
 
 Исходный опросник. Более поздние решения в разделах выше имеют приоритет. Совместное проживание, невербальное общение, выбор готовой мебели после MVP, бесконечная игра и трофеи уже согласованы.
@@ -72,7 +103,9 @@
 31. **G31** Что ещё из игр, мемов, сериалов или игрушек хочется взять как настроение? Какие вещи принципиально должны быть своими?
 32. **G32 ⭐** Какой результат убедит тебя, что следующий выпуск получился: один очень живой питомец, полностью обжитая комната, новая главная игра или сочетание?
 
-## Порядок следующей итерации
+## Original prototype sequence
+
+These were the steps for the earlier prototype. The [next-release creative brief](#next-release-creative-brief) defines the current scope.
 
 1. Прототип спальни: крупный Сахур в спокойной сцене, скрытый интерфейс, отдельный режим ухода и одна самостоятельная выходка.
 2. Проверить сценарий «Сахур ворчит → кормление → короткая игра → возврат в комнату» и приоритеты коротких реакций. Затем добавить фон ванной и кухни и первые простые сценки.
