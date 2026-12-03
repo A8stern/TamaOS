@@ -122,23 +122,18 @@ fn main() -> Result<(), Box<dyn Error>> {
                 if smoke {
                     continue;
                 }
-                if let Some(play) = &mut session {
-                    if event == InputEvent::Back && play.game.at_home() {
-                        match play.persist(&menu, now, true) {
-                            Ok(()) => {
-                                window.set_title("TamaOS");
-                                menu.title();
-                                menu_dirty = true;
-                                session = None;
-                                presented = None;
-                            }
-                            Err(error) => {
-                                eprintln!("Save failed: {error}");
-                                window.set_title("TamaOS — ошибка сохранения");
-                            }
+                if session.is_some() {
+                    match input_game(&mut session, &mut menu, event, now) {
+                        Ok(true) => {
+                            window.set_title("TamaOS");
+                            menu_dirty = true;
+                            presented = None;
                         }
-                    } else {
-                        play.game.input(event);
+                        Ok(false) => {}
+                        Err(error) => {
+                            eprintln!("Save failed: {error}");
+                            window.set_title("TamaOS — ошибка сохранения");
+                        }
                     }
                 } else {
                     menu_dirty = true;
@@ -187,6 +182,25 @@ fn main() -> Result<(), Box<dyn Error>> {
         play.persist(&menu, Instant::now(), true)?;
     }
     Ok(())
+}
+
+fn input_game(
+    session: &mut Option<Session>,
+    menu: &mut Menu,
+    event: InputEvent,
+    now: Instant,
+) -> io::Result<bool> {
+    let Some(play) = session else {
+        return Ok(false);
+    };
+    if event != InputEvent::Back || !play.game.at_home() {
+        play.game.input(event);
+        return Ok(false);
+    }
+    play.persist(menu, now, true)?;
+    menu.title();
+    *session = None;
+    Ok(true)
 }
 
 fn lock_save(path: &Path) -> io::Result<File> {

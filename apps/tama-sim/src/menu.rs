@@ -261,7 +261,10 @@ fn read_slot(path: &Path) -> (Slot, Option<Game>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tama_domain::InputEvent::{Back, Confirm, RotateLeft, RotateRight};
+    use tama_domain::{
+        ElapsedMillis,
+        InputEvent::{Back, Confirm, OpenCare, RotateLeft, RotateRight, Tick},
+    };
 
     fn with_save_path(name: &str, test: impl FnOnce(&Path)) {
         let directory = std::env::temp_dir().join(format!("tamaos-{}-{name}", std::process::id()));
@@ -277,6 +280,46 @@ mod tests {
             session = menu.input(event, Instant::now()).unwrap();
         }
         session
+    }
+
+    #[test]
+    fn core_care_journey_continues_from_the_saved_checkpoint_after_restart() {
+        with_save_path("core-journey", |path| {
+            let mut menu = Menu::new(path, true);
+            let mut session = press(&mut menu, &[RotateRight, Confirm, Confirm, Confirm]).unwrap();
+
+            session.game.input(Tick(ElapsedMillis::new(15 * 60_000)));
+            let hungry = session.game.needs();
+            session.game.input(OpenCare);
+            session.game.input(Confirm);
+            assert!(session.game.needs().satiety() > hungry.satiety());
+            assert_eq!(session.game.active_room(), 1);
+
+            let dirty = session.game.needs();
+            session.game.input(OpenCare);
+            session.game.input(RotateRight);
+            session.game.input(Confirm);
+            assert!(session.game.needs().cleanliness() > dirty.cleanliness());
+            assert_eq!(session.game.active_room(), 2);
+
+            let checkpoint = session.game.snapshot();
+            let mut active = Some(session);
+            assert!(crate::input_game(&mut active, &mut menu, Back, Instant::now()).unwrap());
+            assert!(active.is_none());
+            assert_eq!(fs::read(path).unwrap(), checkpoint);
+
+            assert!(matches!(menu.state.selection(), (Screen::Title, 0)));
+            assert_eq!(
+                press(&mut menu, &[Confirm]).unwrap().game.snapshot(),
+                checkpoint
+            );
+
+            let restarted = Menu::new(path, true)
+                .resume_on_boot(Instant::now())
+                .unwrap();
+            assert_eq!(restarted.game.snapshot(), checkpoint);
+            assert!(path.exists());
+        });
     }
 
     #[test]
@@ -478,11 +521,15 @@ mod tests {
             session.game.input(Confirm);
             let pending = path.with_extension(format!("{}.tmp", std::process::id()));
             File::create(&pending).unwrap();
-            assert!(session.persist(&menu, Instant::now(), true).is_err());
+            let mut active = Some(session);
+            assert!(crate::input_game(&mut active, &mut menu, Back, Instant::now()).is_err());
+            assert!(active.is_some());
             assert_eq!(fs::read(path).unwrap(), original);
             fs::remove_file(pending).unwrap();
-            session.persist(&menu, Instant::now(), true).unwrap();
-            assert_eq!(fs::read(path).unwrap(), session.game.snapshot());
+            let snapshot = active.as_ref().unwrap().game.snapshot();
+            assert!(crate::input_game(&mut active, &mut menu, Back, Instant::now()).unwrap());
+            assert!(active.is_none());
+            assert_eq!(fs::read(path).unwrap(), snapshot);
         });
     }
 }
