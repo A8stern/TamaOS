@@ -72,6 +72,7 @@ rustc --edition 2021 --crate-name tama_ui --crate-type rlib \
   crates/tama-ui/src/lib.rs --extern tama_domain=target/st7789-host/libtama_domain.rlib \
   --out-dir target/st7789-host
 rustc --edition 2024 --test spikes/esp32s3-boot/src/stripe.rs \
+  --extern tama_domain=target/st7789-host/libtama_domain.rlib \
   --extern tama_ui=target/st7789-host/libtama_ui.rlib \
   -L dependency=target/st7789-host -o target/st7789-host/stripe-test
 target/st7789-host/stripe-test

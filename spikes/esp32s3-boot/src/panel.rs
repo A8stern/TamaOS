@@ -131,6 +131,7 @@ impl<'a> Panel<'a> {
         self.draw_stripes(region, |out, stripe| frame.draw_region(out, stripe))
     }
 
+    /// The renderer must paint every pixel in each stripe, including its background.
     pub fn draw_stripes(
         &mut self,
         region: Region,
@@ -141,7 +142,6 @@ impl<'a> Panel<'a> {
 
         for stripe in stripes(region) {
             let byte_len = stripe::pixel_bytes(stripe);
-            self.buffer[..byte_len].fill(0);
             render(
                 &mut Stripe {
                     region: stripe,
