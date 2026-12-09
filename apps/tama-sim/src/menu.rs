@@ -284,10 +284,17 @@ mod tests {
     }
 
     #[test]
-    fn core_care_journey_continues_from_the_saved_checkpoint_after_restart() {
+    fn release_journey_continues_from_the_saved_checkpoint_after_restart() {
         with_save_path("core-journey", |path| {
             let mut menu = Menu::new(path, true);
-            let mut session = press(&mut menu, &[RotateRight, Confirm, Confirm, Confirm]).unwrap();
+            let mut session = press(
+                &mut menu,
+                &[RotateRight, Confirm, RotateLeft, Confirm, Confirm],
+            )
+            .unwrap();
+            assert_eq!(session.game.active_resident(), 5);
+            assert!(session.game.at_home());
+            assert_eq!(session.game.active_room(), 0);
 
             session.game.input(Tick(ElapsedMillis::new(15 * 60_000)));
             let hungry = session.game.needs();
@@ -303,8 +310,25 @@ mod tests {
             assert!(session.game.needs().cleanliness() > dirty.cleanliness());
             assert_eq!(session.game.active_room(), 2);
 
-            let checkpoint = session.game.snapshot();
+            let mood = session.game.needs().mood();
             let mut active = Some(session);
+            for event in [Confirm, RotateRight, Confirm, Confirm] {
+                assert!(!crate::input_game(&mut active, &mut menu, event, Instant::now()).unwrap());
+            }
+            let game = &mut active.as_mut().unwrap().game;
+            assert_eq!(game.screen_name(), "reaction");
+            // Start time is exactly 15 minutes, so the reaction signal is at 2450 ms.
+            game.input(Tick(ElapsedMillis::new(2_450)));
+            game.input(Confirm);
+            assert_eq!(game.screen_name(), "result");
+            assert_eq!(game.needs().mood(), mood + 15);
+
+            assert!(!crate::input_game(&mut active, &mut menu, Back, Instant::now()).unwrap());
+            let game = &active.as_ref().unwrap().game;
+            assert!(game.at_home());
+            assert_eq!(game.active_room(), 2);
+            assert_eq!(game.needs().mood(), mood + 15);
+            let checkpoint = game.snapshot();
             assert!(crate::input_game(&mut active, &mut menu, Back, Instant::now()).unwrap());
             assert!(active.is_none());
             assert_eq!(fs::read(path).unwrap(), checkpoint);
@@ -320,6 +344,30 @@ mod tests {
                 .unwrap();
             assert_eq!(restarted.game.snapshot(), checkpoint);
             assert!(path.exists());
+        });
+    }
+
+    #[test]
+    fn corrupt_active_slot_falls_back_to_an_intact_save_on_restart() {
+        with_save_path("corrupt-active", |path| {
+            let mut game = Game::new_with_resident(3).unwrap();
+            game.input(OpenCare);
+            game.input(Confirm);
+            let good = game.snapshot();
+            let second_path = path.with_file_name("pet-2.save");
+            save(&second_path, &good).unwrap();
+
+            let mut corrupt = good;
+            corrupt[1] ^= 1;
+            save(path, &corrupt).unwrap();
+            save(&path.with_file_name("active-slot"), &[0]).unwrap();
+
+            let menu = Menu::new(path, true);
+            assert!(menu.slots[0] == Slot::Corrupt);
+            let resumed = menu.resume_on_boot(Instant::now()).unwrap();
+            assert_eq!(resumed.slot, 1);
+            assert_eq!(resumed.game.snapshot(), good);
+            assert_eq!(fs::read(path).unwrap(), corrupt);
         });
     }
 
