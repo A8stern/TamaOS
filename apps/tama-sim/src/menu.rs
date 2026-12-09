@@ -23,7 +23,8 @@ pub(super) struct Session {
 }
 
 impl Session {
-    fn new(game: Game, slot: usize, now: Instant, selection_saved: bool) -> Self {
+    fn new(mut game: Game, slot: usize, now: Instant, selection_saved: bool) -> Self {
+        game.set_save_warning(!selection_saved);
         let saved = game.snapshot();
         let attempted = game.save_checkpoint();
         Self {
@@ -263,7 +264,7 @@ mod tests {
     use super::*;
     use tama_domain::{
         ElapsedMillis,
-        InputEvent::{Back, Confirm, OpenCare, RotateLeft, RotateRight, Tick},
+        InputEvent::{Back, Confirm, OpenCare, OpenRooms, RotateLeft, RotateRight, Tick},
     };
 
     fn with_save_path(name: &str, test: impl FnOnce(&Path)) {
@@ -459,6 +460,21 @@ mod tests {
         });
     }
 
+    fn make_doorstep_eligible(game: &mut Game) {
+        for event in [
+            OpenCare,
+            RotateRight,
+            Confirm,
+            Tick(ElapsedMillis::new(610_000)),
+            OpenRooms,
+            RotateRight,
+            Confirm,
+        ] {
+            game.input(event);
+        }
+        assert_eq!(game.active_room(), 0);
+    }
+
     #[test]
     fn marker_failure_does_not_prevent_loading_or_confirmed_replacement() {
         with_save_path("marker-failure", |path| {
@@ -473,7 +489,7 @@ mod tests {
             fs::create_dir(path.with_file_name("active-slot")).unwrap();
 
             let mut menu = Menu::new(path, true);
-            let loaded = press(
+            let mut loaded = press(
                 &mut menu,
                 &[
                     RotateRight,
@@ -487,6 +503,8 @@ mod tests {
             .unwrap();
             assert!(!loaded.selection_saved);
             assert_eq!(loaded.game.snapshot(), second.snapshot());
+            make_doorstep_eligible(&mut loaded.game);
+            assert!(loaded.game.back_returns_to_title());
             assert_eq!(menu.preferred, 1);
             assert_eq!(Menu::new(path, true).continue_slot(), Some(0));
             let mut reopened = Menu::new(path, true);
@@ -523,13 +541,19 @@ mod tests {
             File::create(&pending).unwrap();
             let mut active = Some(session);
             assert!(crate::input_game(&mut active, &mut menu, Back, Instant::now()).is_err());
-            assert!(active.is_some());
+            let failed = &mut active.as_mut().unwrap().game;
+            make_doorstep_eligible(failed);
+            assert!(failed.back_returns_to_title());
             assert_eq!(fs::read(path).unwrap(), original);
             fs::remove_file(pending).unwrap();
             let snapshot = active.as_ref().unwrap().game.snapshot();
             assert!(crate::input_game(&mut active, &mut menu, Back, Instant::now()).unwrap());
             assert!(active.is_none());
             assert_eq!(fs::read(path).unwrap(), snapshot);
+
+            let mut resumed = menu.resume_on_boot(Instant::now()).unwrap();
+            make_doorstep_eligible(&mut resumed.game);
+            assert!(!resumed.game.back_returns_to_title());
         });
     }
 }

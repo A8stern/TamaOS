@@ -193,11 +193,14 @@ fn input_game(
     let Some(play) = session else {
         return Ok(false);
     };
-    if event != InputEvent::Back || !play.game.at_home() {
+    if event != InputEvent::Back || !play.game.back_returns_to_title() {
         play.game.input(event);
         return Ok(false);
     }
-    play.persist(menu, now, true)?;
+    if let Err(error) = play.persist(menu, now, true) {
+        play.game.set_save_warning(true);
+        return Err(error);
+    }
     menu.title();
     *session = None;
     Ok(true)
