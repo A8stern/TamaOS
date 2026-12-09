@@ -671,14 +671,12 @@ fn render<D: PixelOutput>(frame: &VisualFrame, out: &mut D) -> Result<(), D::Err
                 label(out, "ЧТО КЛАДЁМ?", 34, 114, 2, PLUM)?;
                 number(out, round + 1, 196, 114)?;
                 for (i, name) in ingredients.iter().enumerate() {
-                    button(
-                        out,
-                        name,
-                        30,
-                        139 + i as u16 * 37,
-                        173,
-                        i == usize::from(choice),
-                    )?;
+                    let y = 139 + i as u16 * 37;
+                    let selected = i == usize::from(choice);
+                    button(out, name, 30, y, 173, selected)?;
+                    if selected {
+                        label(out, "<", 181, y + 9, 2, PLUM)?;
+                    }
                 }
             }
             label(out, "ESC  НАЗАД", 16, 291, 2, PLUM)
@@ -2317,6 +2315,41 @@ mod tests {
         game.input(Confirm);
         comparison.verify(&game);
         assert_eq!(comparison.full.0[panel_pixel], DUST);
+    }
+
+    #[test]
+    fn recipe_focus_marker_follows_the_dial_and_resets_after_an_answer() {
+        let mut game = Game::default();
+        game.screen = Screen::Menu(Legacy::Recipe as u8);
+        game.input(Confirm);
+        let mut comparison = Comparison::new();
+        let markers = |image: &Image| {
+            core::array::from_fn::<_, 3, _>(|row| {
+                let first_y = 148 + row * 37;
+                (first_y..first_y + 14).any(|y| {
+                    let start = y * usize::from(WIDTH) + 181;
+                    image.0[start..start + 10].contains(&PLUM)
+                })
+            })
+        };
+
+        comparison.verify(&game);
+        assert_eq!(markers(&comparison.full), [false, false, false]);
+        game.input(Tick(ElapsedMillis::new(1_600)));
+        comparison.verify(&game);
+        assert_eq!(markers(&comparison.full), [true, false, false]);
+        game.input(RotateLeft);
+        comparison.verify(&game);
+        assert_eq!(markers(&comparison.full), [false, false, true]);
+        game.input(RotateRight);
+        comparison.verify(&game);
+        assert_eq!(markers(&comparison.full), [true, false, false]);
+        game.input(RotateRight);
+        comparison.verify(&game);
+        assert_eq!(markers(&comparison.full), [false, true, false]);
+        game.input(Confirm);
+        comparison.verify(&game);
+        assert_eq!(markers(&comparison.full), [true, false, false]);
     }
 
     #[test]
