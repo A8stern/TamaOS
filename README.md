@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  Virtual pet · 6 residents · 3 rooms · 7 mini-games · 3 save slots
+  Virtual pet · 6 residents · 3 rooms · 107 mini-games · 3 save slots
 </p>
 
 <p align="center">
@@ -30,7 +30,7 @@ share the same small pixel world and the same game rules.
 
 | 👀 Hang out | ❤️ Take care | 🏠 Explore | 🎮 Play |
 | :---: | :---: | :---: | :---: |
-| Watch residents blink, react, get hungry, and surprise you. | Feed them, wash them, and keep an eye on satiety, cleanliness, and mood. | Move through the bedroom, kitchen, and bathroom or invite another resident over. | Pick one of seven quick games, earn a mood boost, and come home. |
+| Watch residents blink, react, get hungry, and surprise you. | Feed them, wash them, and keep an eye on satiety, cleanliness, and mood. | Move through the bedroom, kitchen, and bathroom or greet a guest at the door. | Choose from 107 mini-games, earn a mood boost, and come home. |
 
 There is no daily punishment and no mandatory finish line. TamaOS is meant to
 be easy to check for thirty seconds and just as easy to leave running while a
@@ -41,7 +41,8 @@ resident quietly does something odd in the background.
 Tung Tung Sahur shares the house with Hello Kitty, Freddy Bear, Minion,
 Cartman, and Butters. Every resident keeps their own care state, animations,
 and progress. The visit flow lets you discover familiar faces and switch the
-active resident without leaving the shared home.
+active resident without leaving the shared home. After a bath, an eligible
+guest can show up at the bedroom door. You can greet them or decline.
 
 The current toy includes:
 
@@ -49,9 +50,11 @@ The current toy includes:
 - feeding and washing scenes with resident-specific animation;
 - ambient reactions, blinking, hunger cues, and room activity;
 - three save slots with autosave, integrity checks, and save migration;
-- seven mini-games with short rounds and encoder-friendly controls.
+- 107 mini-games with encoder-friendly controls.
 
-## Seven ways to play
+## Mini-games
+
+The original seven games are still in the picker:
 
 | Mini-game | The idea |
 | --- | --- |
@@ -63,8 +66,10 @@ The current toy includes:
 | **Paper Plane** | Change lanes and dodge incoming obstacles. |
 | **Chef Sahur** | Remember the recipe and choose the ingredients. |
 
-Games are deliberately small: start quickly, play a short round, collect the
-mood reward, and return to the resident without breaking the care loop.
+The [100 additional arcade games](docs/arcade-packs.md) span timing and motion,
+investigation, tactics, spatial puzzles, and resource management. Play with
+encoder rotation and Confirm. The result screen returns you to your resident
+automatically.
 
 ## Play on macOS
 
@@ -126,3 +131,4 @@ cargo run --locked -p tama-sim -- --smoke-test
 - [Visual design](docs/design.md)
 - [Project architecture](docs/architecture.md)
 - [ESP32-S3 firmware build](docs/firmware-build.md)
+- [Simulator release verification](docs/simulator-release-acceptance.md)
