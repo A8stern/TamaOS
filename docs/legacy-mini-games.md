@@ -13,7 +13,7 @@ Rhythm, Recipe, Delivery, and Sneak are four of the seven legacy entries in the 
 
 Tap Confirm on the visual beat. There are eight 750 ms beats over six seconds. In each beat, phases 540 through 749 ms accept a hit. The first Confirm in each beat uses the attempt, even before the window. Hits score one point each. Score 4 or higher to win. Rotation has no effect during the round.
 
-The progress bar fills across each beat. The status panel changes from “Wait” to “Press” during the window, and the score is always visible. The panel still says “Press” on a beat spent by an early input. The smallest correction is to show a distinct spent-beat cue while preserving the one-attempt rule. Round state is an elapsed clock, an eight-bit attempt mask, and a score. The playable slice is one visual rhythm at a fixed tempo. Music, audio cues, and a chart engine are outside this design.
+The progress bar fills across each beat. The status panel shows “Wait” before the window, “Press” during a fresh hit window, and “Pressed” after the first input in a beat. The score is always visible. A new beat clears the pressed cue. Round state is an elapsed clock, an eight-bit attempt mask, and a score. The playable slice is one visual rhythm at a fixed tempo. Music, audio cues, and a chart engine are outside this design.
 
 ## Recipe — TAM-34
 
