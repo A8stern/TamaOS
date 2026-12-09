@@ -1,5 +1,8 @@
 use crate::arcade::{self, Legacy};
-use crate::game::{delivery_lane, recipe_ingredient, Game, Screen, PETS, ROOMS, SNAKE_SIDE};
+use crate::game::{
+    delivery_lane, recipe_ingredient, Game, Screen, HIDE_FOOD, PETS, PUFFED_CHEEKS, ROOMS,
+    SNAKE_SIDE,
+};
 
 pub const WIDTH: u16 = 240;
 pub const HEIGHT: u16 = 320;
@@ -188,10 +191,16 @@ impl VisualFrame {
                 score: 0,
             },
             Arcade(round) => Arcade(round.visible()),
-            Result { won, score, .. } => Result {
+            Result {
+                won,
+                score,
+                first_sticker,
+                ..
+            } => Result {
                 won,
                 score,
                 remaining: 0,
+                first_sticker,
             },
             _ => game.screen,
         };
@@ -673,7 +682,12 @@ fn render<D: PixelOutput>(frame: &VisualFrame, out: &mut D) -> Result<(), D::Err
             }
             label(out, "ESC  НАЗАД", 16, 291, 2, PLUM)
         }
-        Screen::Result { won, score, .. } => {
+        Screen::Result {
+            won,
+            score,
+            first_sticker,
+            ..
+        } => {
             let (title, title_x, color) = if won {
                 ("ПОБЕДА", 67, MINT)
             } else {
@@ -684,20 +698,34 @@ fn render<D: PixelOutput>(frame: &VisualFrame, out: &mut D) -> Result<(), D::Err
             label(out, "СЧЁТ", 85, 151, 3, PLUM)?;
             let digits = 1 + u16::from(score >= 10) + u16::from(score >= 100);
             let score_x = 120 - (digits * 30 - 5) / 2;
-            number_at_scale(out, score, score_x, 184, 5)
+            number_at_scale(out, score, score_x, 184, 5)?;
+            if first_sticker {
+                panel(out, 35, 229, 170, 35, CREAM)?;
+                label(out, "★ IT LAUNCHED", 43, 240, 2, PLUM)?;
+            }
+            Ok(())
         }
     }
 }
+
+const THOUGHT_POSE: u8 = 9;
 
 fn home_pose(game: &Game) -> HomePose {
     let idle = game.screen == Screen::Home && game.message == 0;
     let emotion = game.room_message();
     let ambient = if idle && game.scene_event() {
-        1 + (game.clock % 60_000 / 300) as u8
+        if game.idle_thought() {
+            THOUGHT_POSE
+        } else {
+            1 + (game.clock % 60_000 / 300) as u8
+        }
     } else {
         0
     };
-    let motion = if matches!(emotion, 1 | 7) {
+    let motion = if emotion == HIDE_FOOD {
+        // Progress starts after the room arrival and ends with the care timer.
+        (game.reaction_elapsed().saturating_sub(175) / 175).min(4) as u8
+    } else if matches!(emotion, 1 | 7) {
         (game.clock / 180 % 5) as u8
     } else if idle {
         (game.clock / 3_000 % 4) as u8
@@ -734,6 +762,23 @@ fn home<D: PixelOutput>(frame: &VisualFrame, out: &mut D) -> Result<(), D::Error
     out.fill(68, 249, 112, 6, rgb(163, 104, 111))?;
     out.fill(79, 255, 92, 3, rgb(175, 116, 119))?;
     if frame.pet == 0 {
+        if emotion == HIDE_FOOD {
+            let (x, y) =
+                [(160, 71), (166, 86), (159, 100), (144, 111), (131, 119)][usize::from(motion)];
+            paint(
+                out,
+                &[
+                    (x + 5, y, 11, 3, PLUM),
+                    (x + 2, y + 3, 17, 3, PLUM),
+                    (x, y + 6, 21, 6, PLUM),
+                    (x + 2, y + 12, 17, 3, PLUM),
+                    (x + 5, y + 2, 11, 4, CREAM),
+                    (x + 2, y + 6, 17, 2, CREAM),
+                    (x + 2, y + 8, 17, 3, rgb(142, 175, 87)),
+                    (x + 3, y + 11, 15, 2, BROWN),
+                ],
+            )?;
+        }
         hero(
             out,
             u16::from(motion == 1 && emotion == 0),
@@ -748,7 +793,17 @@ fn home<D: PixelOutput>(frame: &VisualFrame, out: &mut D) -> Result<(), D::Error
         out.fill(103, 92, 34, 8, PLUM)?;
         out.fill(108, 82, 24, 10, MINT)?;
     }
-    if ambient != 0 {
+    if ambient == THOUGHT_POSE {
+        paint(
+            out,
+            &[
+                (156, 74, 44, 24, PAPER),
+                (152, 100, 6, 6, PAPER),
+                (145, 109, 4, 4, PAPER),
+            ],
+        )?;
+        label(out, "?", 173, 79, 2, PLUM)?;
+    } else if ambient != 0 {
         room_beat(out, frame.room, ambient)?;
     }
     if emotion == 7 {
@@ -1179,7 +1234,7 @@ fn hero<D: PixelOutput>(out: &mut D, rise: u16, blink: bool, emotion: u8) -> Res
         ],
     )?;
     for x in [96, 129] {
-        let annoyed = emotion == 2 || emotion == 9;
+        let annoyed = emotion == 2 || emotion == HIDE_FOOD;
         let eyebrow_y = if annoyed && x == 96 { y + 45 } else { y + 42 };
         out.fill(x, eyebrow_y, 16, 4, bark)?;
         if blink {
@@ -1191,8 +1246,16 @@ fn hero<D: PixelOutput>(out: &mut D, rise: u16, blink: bool, emotion: u8) -> Res
             out.fill(x + 6, y + 57, 4, 4, PAPER)?;
         }
     }
-    out.fill(88, y + 78, 12, 5, rgb(229, 131, 124))?;
-    out.fill(143, y + 78, 12, 5, rgb(229, 131, 124))?;
+    let blush = rgb(229, 131, 124);
+    if emotion == PUFFED_CHEEKS {
+        paint(
+            out,
+            &[(84, y + 76, 21, 12, blush), (141, y + 76, 21, 12, blush)],
+        )?;
+        return out.fill(119, y + 84, 6, 6, bark);
+    }
+    out.fill(88, y + 78, 12, 5, blush)?;
+    out.fill(143, y + 78, 12, 5, blush)?;
     if emotion == 1 || emotion == 7 {
         out.fill(111, y + 83, 22, 10, bark)?;
         out.fill(114, y + 83, 15, 3, CREAM)?;
@@ -2153,6 +2216,79 @@ mod tests {
             assert_eq!(home_pose(&game).ambient, 0);
             comparison.verify(&game);
         }
+    }
+
+    #[test]
+    fn sahur_thought_is_rare_expires_and_yields_to_input() {
+        let mut game = Game::default();
+        let mut comparison = Comparison::new();
+        game.input(Tick(ElapsedMillis::new(60_000)));
+        assert_eq!(home_pose(&game).ambient, 1);
+        comparison.verify(&game);
+
+        game.input(Tick(ElapsedMillis::new(120_000)));
+        assert_eq!(home_pose(&game).ambient, THOUGHT_POSE);
+        comparison.verify(&game);
+        game.input(Tick(ElapsedMillis::new(2_399)));
+        assert_eq!(home_pose(&game).ambient, THOUGHT_POSE);
+        game.input(Tick(ElapsedMillis::new(1)));
+        assert_eq!(home_pose(&game).ambient, 0);
+        comparison.verify(&game);
+
+        game.input(Tick(ElapsedMillis::new(177_600)));
+        assert_eq!(home_pose(&game).ambient, THOUGHT_POSE);
+        comparison.verify(&game);
+        game.input(RotateRight);
+        assert!(matches!(game.screen, Screen::Actions(0)));
+        comparison.verify(&game);
+        game.input(Back);
+        assert_eq!(home_pose(&game).ambient, 0);
+        comparison.verify(&game);
+
+        assert!(game.select_resident(1));
+        game.input(Tick(ElapsedMillis::new(180_000)));
+        assert_eq!(home_pose(&game).ambient, 1);
+        comparison.verify(&game);
+    }
+
+    #[test]
+    fn food_moves_behind_sahur_and_the_frame_restores_on_expiry() {
+        let mut game = Game::default();
+        let mut comparison = Comparison::new();
+        for _ in 0..4 {
+            game.input(OpenCare);
+            comparison.verify(&game);
+            game.input(Confirm);
+            comparison.verify(&game);
+        }
+
+        let pixel = |x: usize, y: usize| y * usize::from(WIDTH) + x;
+        comparison.verify(&game);
+        let bread = pixel(170, 75);
+        assert_eq!(comparison.full.0[bread], CREAM);
+        assert_eq!(comparison.full.0[pixel(170, 79)], rgb(142, 175, 87));
+        game.input(Tick(ElapsedMillis::new(349)));
+        assert_eq!(home_pose(&game).motion, 0);
+        game.input(Tick(ElapsedMillis::new(1)));
+
+        for phase in 1..=3 {
+            assert_eq!(home_pose(&game).motion, phase);
+            comparison.verify(&game);
+            assert_ne!(comparison.full.0[bread], CREAM);
+            game.input(Tick(ElapsedMillis::new(175)));
+        }
+        let hidden = comparison.full.0.clone();
+        assert_eq!(home_pose(&game).motion, 4);
+        comparison.verify(&game);
+        assert!(
+            comparison.full.0 == hidden,
+            "food leaked through Sahur's silhouette"
+        );
+
+        game.input(Tick(ElapsedMillis::new(875)));
+        assert_eq!(home_pose(&game).emotion, 0);
+        comparison.verify(&game);
+        assert_eq!(comparison.full.0[bread], hidden[bread]);
     }
 
     #[test]
