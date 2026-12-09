@@ -75,6 +75,7 @@ impl DeviceMenu {
                 println!("TamaOS save error: {}", error);
             }
         }
+        game.set_save_warning(self.save_pending());
     }
 
     fn apply(
@@ -84,7 +85,7 @@ impl DeviceMenu {
         game: &mut Game,
     ) -> Result<(), &'static str> {
         if let Some(slot) = self.playing {
-            if event == InputEvent::Back && game.at_home() {
+            if event == InputEvent::Back && game.back_returns_to_title() {
                 self.persist_play(store, slot, game)?;
                 self.playing = None;
                 self.nav = MenuState::default();

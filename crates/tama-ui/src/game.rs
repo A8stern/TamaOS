@@ -1,4 +1,5 @@
 use crate::arcade::{self, ActiveRound, CatalogId, Input as ArcadeInput, Legacy};
+use crate::doorstep::Doorstep;
 use tama_domain::{InputEvent, PetState};
 
 const LEGACY_PETS: u8 = 4;
@@ -37,12 +38,17 @@ const SCENE_DURATION_MS: u32 = 2_400;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Screen {
     Home,
-    Actions(u8),
+    Actions(u8, bool),
     Care(u8),
     Menu(u8),
     Arcade(ActiveRound),
     Rooms(u8),
     Guest(u8),
+    Doorstep {
+        visitor: u8,
+        later: bool,
+        wave_ms: u32,
+    },
     Reaction {
         clock: u32,
         signal: u32,
@@ -105,6 +111,8 @@ pub struct Game {
     room_actions: u8,
     unlocked: u8,
     fed_full: u8,
+    doorstep: Doorstep,
+    save_warning: bool,
 }
 
 impl Default for Game {
@@ -123,6 +131,8 @@ impl Default for Game {
             room_actions: 0,
             unlocked: 1,
             fed_full: 0,
+            doorstep: Doorstep::default(),
+            save_warning: false,
         }
     }
 }
@@ -135,6 +145,11 @@ impl Game {
 
     pub fn at_home(&self) -> bool {
         self.screen == Screen::Home
+    }
+
+    /// Back stays in the bedroom while its invitation is visible.
+    pub fn back_returns_to_title(&self) -> bool {
+        self.at_home() && !self.show_door_envelope()
     }
 
     pub fn active_resident(&self) -> usize {
@@ -169,12 +184,13 @@ impl Game {
     pub fn screen_name(&self) -> &'static str {
         match self.screen {
             Screen::Home => "home",
-            Screen::Actions(_) => "actions",
+            Screen::Actions(..) => "actions",
             Screen::Care(_) => "care",
             Screen::Menu(_) => "games",
             Screen::Arcade(_) => "arcade",
             Screen::Rooms(_) => "rooms",
             Screen::Guest(_) => "guest",
+            Screen::Doorstep { .. } => "doorstep",
             Screen::Reaction { .. } => "reaction",
             Screen::Catch { .. } => "catch",
             Screen::Snake { .. } => "snake",
@@ -194,7 +210,10 @@ impl Game {
     pub fn input(&mut self, event: InputEvent) {
         use InputEvent::*;
         use Screen::*;
+        let door_action = self.screen == Home && self.door_ready();
+        let back_at_envelope = event == Back && self.at_home() && self.show_door_envelope();
         if let Tick(ms) = event {
+            self.doorstep.advance(ms.get());
             for pet in &mut self.pets[..usize::from(self.unlocked)] {
                 pet.advance(ms);
             }
@@ -220,6 +239,9 @@ impl Game {
             self.message_ms = 0;
         }
         if event == Back {
+            if back_at_envelope || matches!(self.screen, Doorstep { .. } | Actions(3, true)) {
+                self.doorstep.dismiss();
+            }
             self.screen = Home;
             return;
         }
@@ -236,15 +258,63 @@ impl Game {
             return;
         }
         self.screen = match (self.screen, event) {
-            (Home, RotateLeft | RotateRight | Confirm) => Actions(0),
-            (Actions(item), RotateLeft | RotateRight) => Actions(rotate(item, 3, event)),
-            (Actions(0), Confirm) => Care(0),
-            (Actions(1) | Menu(_), Confirm) if self.needs().satiety() <= MIN_PLAY_SATIETY => {
+            (Home, RotateLeft | RotateRight | Confirm) => Actions(0, door_action),
+            (Actions(item, door), RotateLeft | RotateRight) => {
+                Actions(rotate(item, 3 + u8::from(door), event), door)
+            }
+            (Actions(0, _), Confirm) => Care(0),
+            (Actions(1, _) | Menu(_), Confirm) if self.needs().satiety() <= MIN_PLAY_SATIETY => {
                 self.hunger_reaction();
                 Home
             }
-            (Actions(1), Confirm) => Menu(0),
-            (Actions(_), Confirm) => Rooms(self.room as u8),
+            (Actions(1, _), Confirm) => Menu(0),
+            (Actions(3, true), Confirm) => Doorstep {
+                visitor: self
+                    .doorstep
+                    .visitor(self.unlocked, PETS.len() as u8, self.pet as u8),
+                later: false,
+                wave_ms: 450,
+            },
+            (Actions(..), Confirm) => Rooms(self.room as u8),
+            (
+                Doorstep {
+                    visitor,
+                    later,
+                    wave_ms,
+                },
+                RotateLeft | RotateRight,
+            ) => Doorstep {
+                visitor,
+                later: !later,
+                wave_ms,
+            },
+            (
+                Doorstep {
+                    visitor,
+                    later,
+                    wave_ms,
+                },
+                Tick(ms),
+            ) => Doorstep {
+                visitor,
+                later,
+                wave_ms: wave_ms.saturating_sub(ms.get()),
+            },
+            (
+                Doorstep {
+                    visitor,
+                    later: false,
+                    ..
+                },
+                Confirm,
+            ) => {
+                self.doorstep.greet(visitor, &mut self.unlocked);
+                Home
+            }
+            (Doorstep { later: true, .. }, Confirm) => {
+                self.doorstep.dismiss();
+                Home
+            }
             (Care(item), RotateLeft | RotateRight) => Care(rotate(item, 3, event)),
             (Care(item), Confirm) => match item {
                 0 => {
@@ -273,6 +343,7 @@ impl Game {
                     self.message_ms = care_duration(self.room != BATH);
                     self.room = BATH;
                     self.pets[self.pet].wash();
+                    self.doorstep.wash(self.message_ms);
                     self.message = 7;
                     Home
                 }
@@ -596,6 +667,30 @@ impl Game {
         };
         if self.message != 0 || self.screen != Home {
             self.interrupt_scene();
+        }
+    }
+
+    fn door_ready(&self) -> bool {
+        self.room == 0 && self.message == 0 && !self.save_warning && self.doorstep.ready()
+    }
+
+    pub(crate) fn show_door_envelope(&self) -> bool {
+        match self.screen {
+            Screen::Home => self.door_ready() && !self.scene_event(),
+            Screen::Actions(_, door) => door,
+            _ => false,
+        }
+    }
+
+    /// Keep the pending invitation quiet while the platform presents a save warning.
+    pub fn set_save_warning(&mut self, warning: bool) {
+        self.save_warning = warning;
+        if warning {
+            self.screen = match self.screen {
+                Screen::Actions(item, true) => Screen::Actions(item.min(2), false),
+                Screen::Doorstep { .. } => Screen::Home,
+                screen => screen,
+            };
         }
     }
 
@@ -1249,7 +1344,7 @@ mod tests {
         game.input(Tick(ElapsedMillis::new(SCENE_INTERVAL_MS)));
         assert!(game.scene_event());
         game.input(RotateRight);
-        assert!(game.screen == Screen::Actions(0));
+        assert!(game.screen == Screen::Actions(0, false));
         game.input(Back);
         assert!(game.screen == Screen::Home && !game.scene_event());
         game.input(Tick(ElapsedMillis::new(SCENE_INTERVAL_MS)));

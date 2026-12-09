@@ -4,6 +4,9 @@ use crate::game::{
     SNAKE_SIDE,
 };
 
+mod doorstep;
+use doorstep::{draw_doorstep, draw_envelope, DOORSTEP_ENVELOPE};
+
 pub const WIDTH: u16 = 240;
 pub const HEIGHT: u16 = 320;
 
@@ -104,6 +107,7 @@ pub struct VisualFrame {
     room: usize,
     needs: [u8; 3],
     pose: HomePose,
+    doorstep_envelope: bool,
 }
 
 impl VisualFrame {
@@ -115,9 +119,10 @@ impl VisualFrame {
             room: 0,
             needs: [0; 3],
             pose: HomePose::default(),
+            doorstep_envelope: game.show_door_envelope(),
         };
         frame.screen = match game.screen {
-            Home | Actions(_) => {
+            Home | Actions(..) => {
                 frame.pet = game.pet;
                 frame.room = game.room;
                 frame.pose = home_pose(game);
@@ -132,6 +137,18 @@ impl VisualFrame {
             Guest(_) => {
                 frame.pet = game.pet;
                 game.screen
+            }
+            Doorstep {
+                visitor,
+                later,
+                wave_ms,
+            } => {
+                frame.pet = game.pet;
+                Doorstep {
+                    visitor,
+                    later,
+                    wave_ms: u32::from(wave_ms != 0),
+                }
             }
             Reaction { clock, signal } => Reaction {
                 clock: u32::from(clock >= signal),
@@ -217,7 +234,7 @@ impl VisualFrame {
             return None;
         }
         match (old.screen, self.screen) {
-            (Home | Actions(_), Home | Actions(_))
+            (Home | Actions(..), Home | Actions(..))
                 if self.room == old.room && self.pet == old.pet =>
             {
                 let pose = (self.pose != old.pose).then(|| {
@@ -241,10 +258,12 @@ impl VisualFrame {
                     }
                 });
                 let controls = (self.screen != old.screen).then(|| area(9, 280, 222, 33));
-                match (pose, controls) {
-                    (Some(p), Some(c)) => Some(p.cover(c)),
-                    (p, c) => p.or(c),
-                }
+                let envelope =
+                    (self.doorstep_envelope != old.doorstep_envelope).then_some(DOORSTEP_ENVELOPE);
+                [pose, controls, envelope]
+                    .into_iter()
+                    .flatten()
+                    .reduce(Region::cover)
             }
             (
                 Catch {
@@ -446,7 +465,7 @@ impl<D: PixelOutput> PixelOutput for TitlePet<'_, D> {
 fn render<D: PixelOutput>(frame: &VisualFrame, out: &mut D) -> Result<(), D::Error> {
     if !matches!(
         frame.screen,
-        Screen::Home | Screen::Actions(_) | Screen::Guest(_)
+        Screen::Home | Screen::Actions(..) | Screen::Guest(_) | Screen::Doorstep { .. }
     ) {
         out.fill(0, 0, WIDTH, HEIGHT, CREAM)?;
     }
@@ -465,10 +484,19 @@ fn render<D: PixelOutput>(frame: &VisualFrame, out: &mut D) -> Result<(), D::Err
     }
     match frame.screen {
         Screen::Home => home(frame, out),
-        Screen::Actions(item) => {
+        Screen::Actions(item, door) => {
             home(frame, out)?;
-            action_row(out, ["УХОД", "ИГРЫ", "КОМНАТЫ"], item)
+            if door {
+                action_row(out, ["УХОД", "ИГРЫ", "КОМНАТЫ", "ДВЕРЬ"], item)
+            } else {
+                action_row(out, ["УХОД", "ИГРЫ", "КОМНАТЫ"], item)
+            }
         }
+        Screen::Doorstep {
+            visitor,
+            later,
+            wave_ms,
+        } => draw_doorstep(out, frame.pet, visitor, later, wave_ms != 0),
         Screen::Care(item) => {
             label(out, "УХОД", 15, 26, 3, PLUM)?;
             label(out, PETS[frame.pet], 15, 59, 2, PLUM)?;
@@ -804,6 +832,9 @@ fn home<D: PixelOutput>(frame: &VisualFrame, out: &mut D) -> Result<(), D::Error
         label(out, "?", 173, 79, 2, PLUM)?;
     } else if ambient != 0 {
         room_beat(out, frame.room, ambient)?;
+    }
+    if frame.doorstep_envelope {
+        draw_envelope(out)?;
     }
     if emotion == 7 {
         for (x, y, s) in [(64, 142, 8), (171, 166, 10), (159, 113, 7), (59, 184, 5)] {
@@ -1160,14 +1191,20 @@ fn bathroom<D: PixelOutput>(out: &mut D) -> Result<(), D::Error> {
     )
 }
 
-fn action_row<D: PixelOutput>(out: &mut D, labels: [&str; 3], active: u8) -> Result<(), D::Error> {
+fn action_row<D: PixelOutput, const N: usize>(
+    out: &mut D,
+    labels: [&str; N],
+    active: u8,
+) -> Result<(), D::Error> {
+    let stride = 225 / N as u16;
+    let width = stride - 3;
     for (i, title) in labels.into_iter().enumerate() {
-        let x = 9 + i as u16 * 75;
-        panel(out, x, 280, 72, 31, PLUM)?;
+        let x = 9 + i as u16 * stride;
+        panel(out, x, 280, width, 31, PLUM)?;
         out.fill(
             x + 2,
             282,
-            67,
+            width - 5,
             26,
             if i == usize::from(active) {
                 rgb(237, 162, 150)
@@ -1175,7 +1212,7 @@ fn action_row<D: PixelOutput>(out: &mut D, labels: [&str; 3], active: u8) -> Res
                 CREAM
             },
         )?;
-        let offset = (72 - title.chars().count() as u16 * 6) / 2;
+        let offset = (width - title.chars().count() as u16 * 6) / 2;
         label(out, title, x + offset, 291, 1, PLUM)?;
     }
     Ok(())
@@ -2238,7 +2275,7 @@ mod tests {
         assert_eq!(home_pose(&game).ambient, THOUGHT_POSE);
         comparison.verify(&game);
         game.input(RotateRight);
-        assert!(matches!(game.screen, Screen::Actions(0)));
+        assert!(matches!(game.screen, Screen::Actions(0, false)));
         comparison.verify(&game);
         game.input(Back);
         assert_eq!(home_pose(&game).ambient, 0);

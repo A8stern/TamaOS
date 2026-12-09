@@ -3,6 +3,7 @@
 
 mod arcade;
 mod art;
+mod doorstep;
 mod game;
 mod menu;
 
