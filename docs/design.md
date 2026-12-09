@@ -1,19 +1,19 @@
-# Визуальный дизайн TamaOS
+# TamaOS visual design
 
-Здесь храним решения о внешнем виде, интерфейсе и ассетах. Правила, персонажи и контент описаны в [гейм-дизайне](game-design.md). Статус разработки — в [плане](plan.md).
+This document records decisions about appearance, the interface, and assets. See the [game design](game-design.md) for rules, characters, and content, and the [plan](plan.md) for development status.
 
-## Что уже решили
+## Decisions so far
 
-- **D01 / D04.** Основной цвет — розоватый персик. Настроение — уютная игрушка с визуальным языком японской пиксельной RPG.
-- Экран воспринимается как одна сцена. Убираем декоративные рамки, плитки и отдельные панели вокруг комнаты, имени, показателей и реплик. Окантовка остаётся у кнопок.
-- **D06 / D07.** В референсе важны детализация, пропорции, аниме-лицо и мягкие тени. Первый Сахур остаётся узнаваемым деревянным персонажем без экипировки. Каждый питомец задуман как переодеваемый персонаж с собственной базовой позой и силуэтом. Совместимость одежды и возможные группы базовых форм, например мальчики, девочки и роботы, решим вместе с гардеробом.
-- **D10 / D17.** Питомец занимает почти половину высоты экрана. В покое видны комната и питомец. Имя, шкалы и действия появляются в режиме управления.
-- **D13–D16.** Комнаты смотрим в три четверти. Сахур крупно на переднем плане, с заметными реакциями, например широкой улыбкой, удивлением или сердитым прищуром. Мебель, узоры и бытовые мелочи заполняют оставшееся пространство; позади лица держим контраст мягче, чтобы взгляд первым делом попадал на питомца. Предметы первого макета временные, владелец сможет выбрать наполнение позже.
-- **Общий акцент.** У каждой комнаты своя палитра и характер. Розово-персиковый повторяется в деталях и элементах управления, связывая дом. Стартовые варианты: тёплая спальня, мятная ванная и солнечная кухня.
-- **Выразительность.** Реакции питомца читаются через лицо, силуэт и жест. Для голода, радости, испуга и редкой выходки сначала проверяем, распознаются ли они в родном масштабе без текстового облачка.
-- **Короткие реакции.** Когда игрок начинает кормление, фоновое моргание уступает анимации действия. Если питомец голоден, мимика и жест показывают это раньше, чем начинается очередная фоновая сценка. Приоритеты и пауза между повторными просьбами описаны в [гейм-дизайне](game-design.md#короткие-реакции-питомца).
-- **D28.** Физическое управление — крутилка со встроенным нажатием и три отдельные кнопки в ряд. Нажатие крутилки даёт отдельную команду. В меню вращение меняет фокус, в мини-игре может напрямую двигать персонажа или объект. У экранных кнопок сохраняем окантовку; постоянную сетку из шести действий и верхнюю шапку убираем из комнаты.
-- Проверяем дизайн в родном разрешении 240 × 320. Увеличенное окно Mac помогает смотреть детали, а читаемость оцениваем на исходном размере.
+- **D01 / D04.** The primary color is pink-peach. The game should feel like a cozy toy with the visual language of a Japanese pixel-art RPG.
+- Treat the screen as a single scene. Remove decorative frames, tiles, and separate panels around the room, name, stats, and dialogue. Keep outlines on buttons.
+- **D06 / D07.** The reference matters for its detail, proportions, anime-style face, and soft shadows. The first Sahur remains recognizable as a wooden character without equipment. Each pet is designed to wear outfits and has its own base pose and silhouette. Outfit compatibility and any base-form groups, such as boys, girls, and robots, will be decided alongside the wardrobe.
+- **D10 / D17.** The pet takes up almost half the screen height. The idle view shows the room and pet. The name, meters, and actions appear when controls are active.
+- **D13–D16.** Show rooms in three-quarter view. Sahur is large in the foreground, with clear reactions such as a broad smile, surprise, or an angry squint. Furniture, patterns, and household details fill the remaining space. Keep contrast softer behind the face so the pet catches the eye first. Props in the first mockup are temporary. The owner can choose the furnishings later.
+- **Shared accent.** Each room has its own palette and character. Pink-peach recurs in details and controls to tie the home together. Initial options are a warm bedroom, a mint bathroom, and a sunny kitchen.
+- **Expression.** The pet's reactions read through its face, silhouette, and gestures. For hunger, joy, fright, and the occasional antic, first check whether each reaction reads at native size without a speech bubble.
+- **Short reactions.** When the player starts feeding, ambient blinking gives way to the action animation. A hungry pet signals it with its expression and gestures before another ambient scene starts. The [game design](game-design.md#short-pet-reactions) describes priorities and the interval between repeated requests.
+- **D28.** The physical controls are a rotary encoder with a built-in push switch and three separate buttons in a row. Pressing the encoder issues a distinct command. Rotation moves focus in menus and can move a character or object directly in a mini-game. Keep outlines on on-screen buttons and remove the persistent six-action grid and top header from the room.
+- Check the design at its native resolution of 240 × 320. An enlarged Mac window helps inspect details. Judge readability at native size.
 
 ## Next-release art handoff
 
@@ -29,66 +29,66 @@ Use the existing reaction priority in the previews: care action, then care cue, 
 
 The three room backgrounds are compiled RGB565 drawing primitives with a shared daylight window and no bitmap files. Room props sit behind the resident, and the short ambient effects sit above the scene. When care changes rooms, show the destination for 300 ms before drawing the care pose.
 
-## Первый вариант для обсуждения
+## First proposal for discussion
 
-| Роль | Пробный цвет |
+| Role | Trial color |
 | --- | --- |
-| Основной фон | `#F8D2C8`, розовый персик |
-| Светлая поверхность | `#FFF0E8`, сливочный с розовым |
-| Выбранная кнопка | `#EDA296`, тёплый персиковый |
-| Текст и окантовка кнопок | `#493446`, тёмный сливовый |
-| Второстепенный акцент | `#BBCBAA`, шалфейный |
+| Main background | `#F8D2C8`, pink-peach |
+| Light surface | `#FFF0E8`, pink-tinted cream |
+| Selected button | `#EDA296`, warm peach |
+| Text and button outlines | `#493446`, dark plum |
+| Secondary accent | `#BBCBAA`, sage |
 
-### Задание на первый экран
+### First-screen brief
 
-1. Открывается спальня в три четверти без постоянного интерфейса. Сахур занимает примерно 145–160 из 320 пикселей по высоте. Силуэт деревянный, с проработанным лицом, цветными тенями и заметной фактурой. Для первого макета ставим кровать с лоскутным пледом, окно с занавесками, тумбочку с ночником и кружкой, стопку книг, тапочки и растение. Бумажный самолётик на ковре — маленькая отсылка к мини-игре.
-2. Уже первый поворот крутилки показывает контекстный ряд из трёх экранных кнопок. Рабочий вариант для макета: «Уход», «Игры», «Комнаты». Вращение переводит фокус вдоль ряда, маркер и рамка показывают выбранное действие. В режиме ухода видны сытость, чистота и настроение. Экранные подписи, автоматическое закрытие и назначение трёх отдельных физических кнопок уточним при проверке сценариев.
-3. Возврат закрывает интерфейс и снова оставляет комнату с питомцем. Для первого макета достаточно одной позы, моргания и короткой реакции на кормление.
-4. Проверяем композицию при 240 × 320 и сравниваем фокус и контраст после преобразования в RGB565. В режиме покоя проверяем читаемость силуэта и мимики на фоне спальни.
+1. Open on a three-quarter view of the bedroom without persistent controls. Sahur stands about 145–160 pixels tall out of 320. Use a wooden silhouette with a detailed face, colored shadows, and visible texture. For the first mockup, use a bed with a patchwork quilt, a curtained window, a bedside table with a night-light and mug, a stack of books, slippers, and a plant. A paper plane on the rug is a small nod to the mini-game.
+2. The first turn of the encoder reveals a contextual row of three on-screen buttons. The working mockup labels are “Care,” “Games,” and “Rooms.” Rotation moves focus along the row. A marker and border show the selected action. In Care, show satiety, cleanliness, and mood. Refine the on-screen labels, automatic dismissal, and assignments for the three separate physical buttons during scenario testing.
+3. Back closes the controls and returns to the room with the pet. One pose, a blink, and a short feeding reaction suffice for the first mockup.
+4. Check the composition at 240 × 320 and compare focus and contrast after conversion to RGB565. In the idle view, check whether the silhouette and facial expression read against the bedroom.
 
-Этот макет проверяет основной визуальный подход. Остальные комнаты, гардероб и дополнительные позы идут после него.
+This mockup tests the main visual direction. The remaining rooms, wardrobe, and additional poses follow.
 
-## Вопросы по внешнему виду
+## Visual design questionnaire
 
-Исходный опросник. Ответы D01, D04, D06, D07, D10, D15, D16, D17 и D28 записаны в решениях выше. Цвета в таблице и подписи кнопок — рабочие варианты.
+This is the original questionnaire. Decisions above record the answers to D01, D04, D06, D07, D10, D15, D16, D17, and D28. The colors in the table and the button labels are provisional.
 
-1. **D01 ⭐** Какой нежно-оранжевый ближе: сливочный абрикос, розовый персик или тёплая карамель?
-2. **D02** Оранжевый должен заливать весь экран или оставаться основой комнаты и меню с более светлым небом и стенами?
-3. **D03** Оставляем шалфейный и сливовый как вторичные цвета? Есть ли оттенки, которых точно не хочется?
-4. **D04 ⭐** Вайб ближе к уютной игрушке, японской пиксельной RPG, карманной консоли начала 2000-х или странному мультфильму?
-5. **D05** Палитра общая для всей игры или у кухни, мастерской и чердака свои оттенки?
-6. **D06 ⭐** Что из референса важнее всего: детальность, пропорции, аниме-лицо, мягкие тени или всё вместе?
-7. **D07 ⭐** Сахур должен выглядеть как деревянный мем-персонаж с руками и ногами, как более милый чиби или как полноценный персонаж с одеждой и аксессуарами?
-8. **D08** Какую эмоцию должен вызывать Сахур с первого взгляда: умиление, неловкий смех, лёгкую жуть или что-то ещё?
-9. **D09** Какой ракурс ближе: анфас, три четверти или чуть сбоку?
-10. **D10 ⭐** Крупный питомец почти на половину экрана или чуть мельче, чтобы было видно больше комнаты?
-11. **D11** Какой контур нравится: тёмный по всему силуэту, цветной или местами без контура?
-12. **D12** Детали больше через крупные кластеры пикселей или через мелкие блики, текстуры и узоры?
-13. **D13** Какие три анимации сделать первыми: моргание, дыхание, шаг, кормление, сон, радость, раздражение?
-14. **D14** В простое питомец должен спокойно стоять, ходить по комнате или изредка менять позу?
-15. **D15** Комнаты рисуем как вид сбоку, уютный кукольный дом или диорамы в три четверти?
-16. **D16** Фон комнаты почти пустой, умеренно обставленный или с большим количеством деталей для поиска секретов?
-17. **D17 ⭐** Имя и показатели всегда видны или появляются при выборе, чтобы в покое экран выглядел как маленькая живая картинка?
-18. **D18** Показатели лучше показывать цифрами, сердечками и значками, тонкими полосками или выражением лица?
-19. **D19** Кнопки — одна строка, два ряда или карусель с одним крупным выбранным действием?
-20. **D20** На кнопках текст, иконки или оба вместе? Нужна ли постоянная подсказка по кнопкам управления?
-21. **D21** Шрифт везде пиксельный или крупный выразительный для заголовков и более простой для мелких реплик?
-22. **D22** Русский-only или везде нужны русский и английский? Как пишем имя на экране: «Тунг Тунг Сахур» или латиницей?
-23. **D23** Реплики в облачке над питомцем, небольшой строкой снизу или в обоих видах по ситуации?
-24. **D24** Как переключаем комнаты: мгновенный переход, шторка, открывающаяся дверь или короткая анимация?
-25. **D25** Какие визуальные эффекты нравятся: сердечки, звёзды, пыль, дрожание, смешные значки? Что раздражает?
-26. **D26** Хочешь приглушённую ночную палитру? Нужен ли режим с более контрастным текстом?
-27. **D27** Оставляем «TAMA OS» на домашнем экране, ставим маленькую эмблему или показываем название только при запуске?
-28. **D28** Что тебе уже нравится в текущем окне, кроме цвета? Что полностью убрать или переделать?
+1. **D01 ⭐** Which soft orange feels closest: creamy apricot, pink-peach, or warm caramel?
+2. **D02** Should orange fill the whole screen or serve as the base for rooms and menus, with lighter skies and walls?
+3. **D03** Should sage and plum stay as secondary colors? Are there any shades to avoid?
+4. **D04 ⭐** Should it feel like a cozy toy, a Japanese pixel-art RPG, an early-2000s handheld console, or a strange cartoon?
+5. **D05** Should the whole game share a palette, or should the kitchen, workshop, and attic have their own colors?
+6. **D06 ⭐** What matters most in the reference: the detail, proportions, anime-style face, soft shadows, or all of them?
+7. **D07 ⭐** Should Sahur look like the wooden meme character with arms and legs, a cuter chibi, or a full character with clothing and accessories?
+8. **D08** What should Sahur evoke at first glance: affection, awkward laughter, a slight sense of unease, or something else?
+9. **D09** Which angle works best: front-facing, three-quarter, or slightly to the side?
+10. **D10 ⭐** Should the pet take up nearly half the screen, or be a bit smaller to show more of the room?
+11. **D11** Which outline works best: dark around the entire silhouette, colored, or omitted in places?
+12. **D12** Should detail come from large pixel clusters or small highlights, textures, and patterns?
+13. **D13** Which three animations come first: blinking, breathing, walking, feeding, sleeping, joy, or irritation?
+14. **D14** Should an idle pet stand still, walk around the room, or occasionally change pose?
+15. **D15** Should rooms use a side view, a cozy dollhouse view, or three-quarter dioramas?
+16. **D16** Should the room background be almost empty, moderately furnished, or full of details that hide secrets?
+17. **D17 ⭐** Should the name and stats always be visible or appear on selection so the idle screen looks like a small living picture?
+18. **D18** Should stats use numbers, hearts and icons, thin bars, or facial expressions?
+19. **D19** Should buttons appear in one row, two rows, or a carousel with one large selected action?
+20. **D20** Should buttons use text, icons, or both? Do the controls need a persistent hint?
+21. **D21** Should all text use a pixel font, or should headings use a large expressive font and small dialogue use a simpler one?
+22. **D22** Should the interface be Russian-only or offer Russian and English throughout? Should the on-screen name be “Тунг Тунг Сахур” or “Tung Tung Sahur”?
+23. **D23** Should dialogue appear in a bubble above the pet, in a short line at the bottom, or in either place depending on the scene?
+24. **D24** How should rooms change: an instant cut, a wipe, an opening door, or a short animation?
+25. **D25** Which visual effects are appealing: hearts, stars, dust, shaking, or funny icons? Which are annoying?
+26. **D26** Should there be a muted nighttime palette? Is a higher-contrast text mode needed?
+27. **D27** Should the home screen keep “TAMA OS,” use a small emblem, or show the title only at startup?
+28. **D28** What already works in the current window apart from color? What should be removed or redone?
 
-## Графика и нагрузка
+## Graphics and performance
 
-- Для проверки крупной позы берём пробный размер 88 × 144. При 4 битах на пиксель это 6 336 байт на кадр без метаданных. Это ориентир макета. Для будущей одежды пробуем менять узкие области и хранить аксессуары отдельно от базовой позы; формат закрепляем после проверки совместимости и стоимости на плате.
-- Детали мебели, ткани и декора входят в статичный фон. Питомец и его мимика отрисовываются отдельно. Для простоя начинаем с редких смен целой позы или замены маленькой области лица. Целевые 30 кадров/с относятся к активному движению и отзыву интерфейса. Для моргания и покоя достаточно обновлять экран по изменению сцены.
-- На Mac проверяем внешний вид, глифы, фокус и границы спрайта. На ESP32-S3 замеряем расход Flash, пиковую внутреннюю RAM, область обновления, время кадра и задержку ввода. Доступность PSRAM и результат при длительной работе проверяем на полученной плате. Питание, подсветку и проводку сверяем отдельно по [документу о комплектующих](tamagotchi-components.md). Проверка скорости на Mac не даёт данных о нагреве или стабильности устройства.
+- Test the large pose at a provisional 88 × 144. At 4 bits per pixel, it takes 6,336 bytes per frame before metadata. This is a mockup estimate. For future outfits, try updating small regions and storing accessories separately from the base pose. Settle the format after checking compatibility and cost on the board.
+- Furniture, fabric, and decor details are part of the static background. Draw the pet and its expressions separately. For idle, start with occasional full-pose changes or updates to a small facial region. The 30 FPS target applies to active motion and interface response. For blinking and idle, update the screen when the scene changes.
+- On Mac, check appearance, glyphs, focus, and sprite bounds. On the ESP32-S3, measure Flash use, peak internal RAM, update area, frame time, and input latency. Verify PSRAM availability and sustained operation on the received board. Check power, backlight, and wiring separately against the [component document](tamagotchi-components.md). Mac performance tests provide no evidence about device heat or stability.
 
-### Вывод на ST7789 и диагностика
+### ST7789 output and diagnostics
 
-- **Полосовой вывод.** Для первого аппаратного варианта сохраняем `VisualFrame` и `Region`. Адаптер ST7789 делит область обновления на горизонтальные полосы, отрисовывает каждую в буфер RGB565 и передаёт её по SPI. Для движущегося объекта обновляем и старое, и новое положение. Первый кадр и смену сцены выводим тем же способом по всей площади экрана.
-- **Бюджет буфера.** Пробная высота полосы — 20–40 строк, то есть 9 600–19 200 байт на буфер при ширине 240 пикселей. Полный кадр занимает 153 600 байт. Начинаем с одного буфера, а пользу второго буфера для перекрытия отрисовки и передачи по DMA оцениваем по замерам на плате. Доступность PSRAM проверяем отдельно.
-- **Диагностика по USB.** На этапах 7–8 планируем проверять плату через последовательную консоль. `status` показывает текущий экран и доступную память, `key confirm` подаёт в игру то же событие подтверждения, что и нажатие крутилки, а `render-stats` показывает фактический FPS, время кадра и объём пиксельных данных, переданных по SPI. Команды и поля ответа — черновик контракта для повторяемых аппаратных проверок. Формат и способ сбора метрик согласуем перед реализацией. См. [план аппаратных этапов](plan.md#этапы).
+- **Stripe rendering.** Keep `VisualFrame` and `Region` for the first hardware version. The ST7789 adapter divides the update region into horizontal stripes, renders each into an RGB565 buffer, and sends it over SPI. Update both the old and new positions of a moving object. The first frame and scene changes use the same path across the full screen.
+- **Buffer budget.** The trial stripe height is 20–40 rows, or 9,600–19,200 bytes per buffer at 240 pixels wide. A full frame takes 153,600 bytes. Start with one buffer and use board measurements to assess whether a second buffer helps overlap rendering with DMA transfers. Verify PSRAM availability separately.
+- **USB diagnostics.** Stages 7–8 plan to test the board over a serial console. `status` shows the current screen and available memory. `key confirm` sends the same confirmation event as pressing the encoder. `render-stats` shows actual FPS, frame time, and the amount of pixel data sent over SPI. The commands and response fields are a draft contract for repeatable hardware checks. Agree on the format and measurement method before implementation. See the [hardware stages](plan.md#stages).

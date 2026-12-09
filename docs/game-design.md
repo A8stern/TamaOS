@@ -1,39 +1,39 @@
-# Гейм-дизайн TamaOS
+# TamaOS game design
 
-Личная карманная игрушка с уходом за питомцем, уютными комнатами, короткими играми и странными находками. Внешний вид и спрайты описаны в [визуальном дизайне](design.md).
+A personal pocket toy with pet care, cozy rooms, short games, and strange discoveries. The [visual design](design.md) describes the look and sprites.
 
-## Стартовый прототип
+## Initial prototype
 
-- Первый питомец — Тунг Тунг Сахур. В симуляторе также есть Мими, Бас и Боб, у каждого свой прогресс. Обычная сессия начинается в комнате питомца; можно покормить его, сменить комнату или начать мини-игру.
-- Уже есть спальня с ночником, кухня, сад, мастерская, аркада и секретный чердак. Есть семь мини-игр, включая вайбкодинг, память, ловлю, реакцию и ритм. Наклейки, шапки и часть комнатных действий сохраняются.
-- Текущий баланс: каждые 15 минут включённого устройства сытость теряет 2 пункта, настроение — 1; кормление даёт 20 сытости. На нуле питомец ждёт ухода. После отключения устройство возобновляет течение времени со следующего включения.
-- Звук добавляется после проверки аппаратной части. Текущие игры доступны с визуальными подсказками. Цель на ESP32-S3 — 30 кадров/с в активных сценах.
+- The first pet is Tung Tung Sahur. The simulator also has Mimi, Bass, and Bob, each with separate progress. A typical session starts in the pet's room. The player can feed the pet, switch rooms, or start a mini-game.
+- The prototype already has a bedroom with a night-light, a kitchen, a garden, a workshop, an arcade, and a secret attic. There are seven mini-games, including vibe coding, memory, catching, reaction, and rhythm. Stickers, hats, and some room actions are saved.
+- Current balance: for every 15 minutes the device is powered on, satiety drops by 2 and mood by 1. Feeding adds 20 satiety. At zero, the pet waits for care. After shutdown the device resumes tracking time at the next power-on.
+- Audio comes after the hardware check. The current games use visual cues. The ESP32-S3 target is 30 FPS in active scenes.
 
-## Решения для следующей версии
+## Decisions for the next version
 
-- **G01 / G25 / G32.** Хочется возвращаться ради выходок питомца, ухода за ним и обустройства комнаты. Юмор — уютный абсурд. Следующая версия должна одновременно оживить Сахура, сделать комнату обжитой и дать повод сыграть ещё раз.
-- **G04.** Голодный питомец может ворчать и отказываться от мини-игры. Рабочий вариант для проверки: при сытости 20 и ниже он показывает недовольство гримасой и жестом. Меню ухода и остальные действия доступны, кормление возвращает возможность играть, когда сытость выше порога. Число подбираем в игре.
-- **G10.** Новые персонажи сначала приходят в гости и открываются через визит. В первом составе после Сахура идут Хеллоу Китти, медведь-артист Бас в духе Фредди, Миньон, Картман и Баттерс. Китти и Миньон занимают прежние слоты Мими и Боба. В симуляторе визит вызывается клавишей V, открытых жильцов можно листать стрелками. Естественные поводы визитов можно добавить позже.
-- **G15.** Первые комнаты — спальня, ванная и кухня. Комнату выбирает игрок, а питомец в ней сам разыгрывает короткие сценки: спит, умывается или перекусывает. Предметы служат декорациями. Кухонная сценка изображает перекус; изменение шкалы сытости остаётся частью правил ухода.
-- **G19 / G20.** У мини-игр нет главной. Каждая добавляет своё короткое занятие. В качестве отправной точки берём знакомые механики с милой подачей, например оригинальный вариант «змейки», где деревянный хвост растёт из собранных щепок. Существующий терминал с командами — эксперимент текущего симулятора; в новом дизайне он уступает место простой мини-игре.
-- **Управление в играх.** Крутилка участвует в самом действии. Пример для прототипа — бумажный самолётик: поворот влево или вправо смещает самолёт, чтобы уклоняться от летящих навстречу снарядов. Стартовый вариант — несколько полос, короткий раунд и небольшое фиксированное число снарядов. Игра должна читаться без звука.
+- **G01 / G25 / G32.** The pet's antics, caring for it, and furnishing its room should make players want to return. The humor is cozy and absurd. The next version should bring Sahur to life, make the room feel lived in, and give players a reason for another round.
+- **G04.** A hungry pet can grumble and refuse to play a mini-game. For the trial, use a disgruntled expression and gesture at satiety of 20 or below. Care and other actions stay available. Feeding restores access to games once satiety exceeds the threshold. Tune the threshold in play.
+- **G10.** New characters first arrive as guests and unlock through a visit. After Sahur, the initial roster is Hello Kitty, Bass the Freddy-inspired stage bear, Minion, Cartman, and Butters. Kitty and Minion take Mimi's and Bob's former slots. In the simulator, V triggers a visit and the arrow keys cycle through unlocked residents. Natural triggers for visits can come later.
+- **G15.** The first rooms are the bedroom, bathroom, and kitchen. The player chooses the room, and the pet acts out short scenes on its own, such as sleeping, washing, or having a snack. Props are decorative. The kitchen scene shows a snack. Changes to satiety follow the care rules.
+- **G19 / G20.** Each mini-game offers a different short activity, with no main game. Start with familiar mechanics presented playfully, such as an original Snake variant where the wooden tail grows as the player collects wood chips. The current simulator's command terminal is an experiment. A simple mini-game takes its place in the new design.
+- **Game controls.** The encoder controls the action directly. For the paper-plane prototype, turning left or right moves the plane to dodge incoming projectiles. Start with a few lanes, a short round, and a small fixed number of projectiles. The game must read without sound.
 
-### Жизнь дома и рамки MVP
+### Life at home and MVP scope
 
-- **Самостоятельность.** В спокойной сцене примерно раз в минуту питомец устраивает что-нибудь короткое: делает сальто, замирает в смешной позе или меняет привычную сценку. Иногда происходит более редкая вариация, например он засыпает прямо в тапочках. Интервал — ориентир для прототипа. Фоновая сценка уступает управлению сразу при повороте крутилки или нажатии кнопки.
-- **Язык питомца.** Мимика, позы и жесты передают эмоции и просьбы. В будущем их могут сопровождать короткие смешные звуки. Сценки понятны без звука и текстовых реплик.
-- **Совместная жизнь.** Открытые питомцы живут в одном доме. На старте развиваем сцену с Сахуром, взаимодействия нескольких жильцов добавим по мере появления гостей. Совместное проживание не требует отрисовывать всех жильцов в каждом кадре.
-- **Доступность.** Базовые комнаты и уход доступны сразу. Гости, наряды и редкие сценки открываются постепенно по мере игры. Это бесконечная игрушка без обязательного финала.
-- **Шкалы ухода.** Сытость повышается от кормления, чистота — от ухода в ванной, настроение — от мини-игр. Это три показателя MVP. Фоновые сценки остаются зрелищем, а действие ухода в ванной меняет чистоту. В первом балансе чистота начинается с 80, снижается на 1 за 15 минут включённой игры, умывание даёт 30.
-- **Награды.** В MVP мини-игры повышают настроение. Предметные награды идут позже.
-- **Обустройство после MVP.** Игрок выбирает из готовых предметов. Достижения добавляют трофей или новый предмет в каталог мебели, где его можно выбрать для комнаты. Точный способ расстановки определим вместе с редактором комнаты.
-- **Запреты.** Без наказаний за отсутствие, ежедневных обязательств, длинных диалогов и таймеров, которые заставляют ждать доступности действия или награды. Примерный интервал фоновых выходок и хронометраж мини-игр задают темп сцены.
+- **Autonomy.** In an idle scene, about once a minute the pet does something brief, such as a flip, a funny frozen pose, or a variation on a familiar scene. A rarer variant sometimes plays, such as the pet falling asleep in its slippers. The interval is a prototype target. Any encoder turn or button press immediately interrupts the ambient scene for player input.
+- **Pet communication.** Facial expressions, poses, and gestures communicate emotions and requests. Short, funny sounds may accompany them later. Scenes make sense without sound or dialogue.
+- **Shared home.** Unlocked pets live in one house. Start with Sahur's scene and add interactions between residents as guests arrive. Shared housing does not require drawing every resident in every frame.
+- **Availability.** Basic rooms and care are available immediately. Guests, outfits, and rare scenes unlock gradually through play. The toy is open-ended and has no mandatory ending.
+- **Care stats.** Feeding raises satiety, bathroom care raises cleanliness, and mini-games raise mood. These are the three MVP stats. Ambient scenes are for watching. The bathroom care action changes cleanliness. In the initial balance, cleanliness starts at 80, drops by 1 per 15 minutes of powered-on play, and rises by 30 after washing.
+- **Rewards.** In the MVP, mini-games raise mood. Item rewards come later.
+- **Furnishing after MVP.** Players choose from ready-made items. Achievements add a trophy or new item to the furniture catalog, where it becomes available for room placement. Decide exactly how placement works alongside the room editor.
+- **Excluded mechanics.** No absence penalties, daily obligations, long dialogue, or timers that make the player wait for actions or rewards. The approximate interval between ambient antics and the mini-game runtimes set the pace.
 
-### Короткие реакции питомца
+### Short pet reactions
 
-- В комнате показываем одну короткую реакцию за раз. Сначала идёт отклик на действие игрока, затем просьба об уходе, затем фоновая сценка или моргание. При кормлении Сахур сразу реагирует на еду. Если голод даёт о себе знать во время фоновой сценки, просьба об уходе получает приоритет.
-- Пока сытость на пороге G04 или ниже, питомец может показывать голодную гримасу в комнате. В симуляторе первый интервал между показами — 30 секунд, сама гримаса длится 1,75 секунды. Попытка начать игру при голоде сразу получает отклик и заново запускает интервал. Уход и навигация доступны во время любой реакции.
-- В симуляторе проверяем три случая: ввод во время моргания сразу меняет экран или запускает действие, голодная гримаса прерывает фоновую сценку, а без кормления просьба появляется снова только после паузы. На плате этот же сценарий можно повторить через [USB-диагностику](design.md#вывод-на-st7789-и-диагностика) и отдельно проверить физические кнопки и крутилку.
+- Show one short reaction at a time in the room. A response to a player action comes first, then a care request, then an ambient scene or blink. Sahur reacts to food immediately when fed. If hunger starts to show during an ambient scene, the care request takes priority.
+- While satiety is at or below the G04 threshold, the pet may show a hungry grimace in the room. The simulator's initial interval between cues is 30 seconds, and the grimace lasts 1.75 seconds. Trying to start a game while hungry gets an immediate response and restarts the interval. Care and navigation remain available during any reaction.
+- Check three cases in the simulator: input during a blink immediately changes the screen or starts an action, a hungry grimace interrupts an ambient scene, and without feeding the request reappears only after the interval. On the board, the same scenario can be repeated through [USB diagnostics](design.md#st7789-output-and-diagnostics), with the physical buttons and encoder checked separately.
 
 ## Next-release creative brief
 
@@ -66,48 +66,48 @@ The questionnaire below is historical. Each group records the disposition of tho
 
 Networking is also deferred. The sticker and expanded odd reactions in [TAM-32](https://linear.app/tamaos/issue/TAM-32) are outside this release's walkthrough. The ambient gag uses the existing short-reaction direction.
 
-## Вопросы про игру
+## Game design questionnaire
 
-Исходный опросник. Более поздние решения в разделах выше имеют приоритет. Совместное проживание, невербальное общение, выбор готовой мебели после MVP, бесконечная игра и трофеи уже согласованы.
+This is the original questionnaire. The later decisions above take precedence. Shared housing, nonverbal communication, choosing ready-made furniture after MVP, open-ended play, and trophies have already been agreed.
 
-1. **G01 ⭐** Что должно быть главным: ухаживать, наблюдать странности, собирать предметы, играть на рекорды или обживать комнаты?
-2. **G02** Как выглядит идеальная первая минута? Какое одно действие должно сразу захотеться сделать?
-3. **G03** Сессия скорее 30 секунд, 3–5 минут или столько, сколько хочется зависнуть?
-4. **G04 ⭐** Уход совсем расслабленный или появятся последствия плохого настроения и голода, например отказ играть или сонливость?
-5. **G05** Хватает сытости и настроения или хочется добавить сон, чистоту, дружбу, скуку?
-6. **G06** Нужны разные продукты и любимые блюда? Еда бесплатная, её готовим или находим?
-7. **G07** Менять ли текущий темп изменения шкал? Как часто за день ты хочешь вспоминать про питомца?
-8. **G08** Хочешь позже учитывать время, пока устройство выключено, если появится надёжный источник времени? Что за это время допустимо менять?
-9. **G09** Нужны сон, пробуждение, дневные и ночные события? Подстраивать их под реальный час или игровое состояние?
-10. **G10 ⭐** Другие питомцы доступны сразу, приходят по событиям или открываются за достижения? Кто должен прийти следующим?
-11. **G11** Питомцы живут по одному в общей комнате, имеют отдельные комнаты или иногда встречаются вдвоём?
-12. **G12** Что должно различать питомцев: еда, анимации, характер, умения, собственная мини-игра, история?
-13. **G13** Какие три черты характера у Сахура? Как он говорит: коротко, абсурдно, по-доброму, с лёгким сарказмом?
-14. **G14** Нужны ли дружба, развитие или новые привычки питомца после долгой игры?
-15. **G15 ⭐** Какие две комнаты развить первыми и что в них должно быть понятно сразу?
-16. **G16** Можно ли расставлять мебель и вешать трофеи или предметы существуют на своих местах, но взаимодействуют с игроком?
-17. **G17** Нужны ли новые места вне дома: подъезд, магазин, маленькая улица, чужая квартира?
-18. **G18** Хочешь короткую общую историю с событиями по дням или свободную песочницу?
-19. **G19 ⭐** Какие из семи игр самые важные? Какую хочется сделать главной, а какие можно упростить?
-20. **G20** Вайбкодинг — игра про смешные команды, поиск бага, сборку проекта за время или маленькая цепочка задач со своим сюжетом?
-21. **G21** Мини-игры лёгкие и смешные, с уровнями сложности или с рекордами и серьёзным вызовом?
-22. **G22** Нужны монетки и магазин или лучше открывать вещи за конкретные действия и секреты?
-23. **G23** Какие награды хочется собирать: наряды, наклейки, рецепты, обои, новые комнаты, приглашения соседей?
-24. **G24** Секреты явно подсказываем репликами и декором или оставляем действительно редкими случайными находками?
-25. **G25** Какой юмор допускаем: чистый абсурд, мемы, странноватые скримеры без звука, лёгкий хоррор? Что точно лишнее?
-26. **G26** Случайные гости и события должны происходить редко или почти в каждой сессии? Нужна ли возможность пересмотреть сценку?
-27. **G27** Хочешь коллекционный журнал с найденным и неизвестными силуэтами? Какие спойлеры он может показать?
-28. **G28** Нужны несколько сохранений, гостевой режим или один личный дом с возможностью экспортировать прогресс?
-29. **G29** Хочешь много действий на виду или чтобы часть открывалась долгим нажатием и через меню? Где «Назад» должно работать всегда?
-30. **G30** Когда появится звук, что важнее: мягкие щелчки, короткие мелодии питомцев, звуки событий или фоновые темы?
-31. **G31** Что ещё из игр, мемов, сериалов или игрушек хочется взять как настроение? Какие вещи принципиально должны быть своими?
-32. **G32 ⭐** Какой результат убедит тебя, что следующий выпуск получился: один очень живой питомец, полностью обжитая комната, новая главная игра или сочетание?
+1. **G01 ⭐** What should be central: caring for the pet, watching its odd behavior, collecting items, chasing high scores, or furnishing rooms?
+2. **G02** What does the ideal first minute look like? Which action should players want to try immediately?
+3. **G03** Should a session last 30 seconds, 3–5 minutes, or as long as the player feels like staying?
+4. **G04 ⭐** Should care be entirely relaxed, or should low mood and hunger have consequences such as refusing to play or getting sleepy?
+5. **G05** Are satiety and mood enough, or should the game add sleep, cleanliness, friendship, or boredom?
+6. **G06** Should pets have different foods and favorite dishes? Is food free, cooked, or found?
+7. **G07** Should the stats change at a different rate? How often during the day should the pet come to mind?
+8. **G08** Should the game eventually account for time while the device is off if a reliable clock becomes available? What may change in that time?
+9. **G09** Should there be sleep, waking, and day or night events? Should they follow the actual hour or the game state?
+10. **G10 ⭐** Should other pets be available immediately, arrive during events, or unlock through achievements? Who should arrive next?
+11. **G11** Should pets appear one at a time in a shared room, have separate rooms, or sometimes meet in pairs?
+12. **G12** What should distinguish each pet: food, animations, personality, abilities, its own mini-game, or story?
+13. **G13** What three traits define Sahur? Should his speech be brief, absurd, kind, or mildly sarcastic?
+14. **G14** Should long-term play bring friendship, development, or new habits for the pet?
+15. **G15 ⭐** Which two rooms should be developed first, and what should be obvious in each?
+16. **G16** Should players be able to place furniture and hang trophies, or should objects have fixed positions and respond to player interaction?
+17. **G17** Should there be places outside the home, such as the building entrance, a shop, a small street, or someone else's apartment?
+18. **G18** Should there be a short overall story with daily events or an open sandbox?
+19. **G19 ⭐** Which of the seven games matter most? Should one become the main game, and which could be simplified?
+20. **G20** Should vibe coding be about funny commands, finding a bug, building a project against the clock, or a short sequence of tasks with its own story?
+21. **G21** Should mini-games be easy and funny, offer difficulty levels, or have records and a serious challenge?
+22. **G22** Should there be coins and a shop, or should actions and secrets unlock items directly?
+23. **G23** Which rewards would be fun to collect: outfits, stickers, recipes, wallpaper, new rooms, or invitations from neighbors?
+24. **G24** Should dialogue and decor hint at secrets, or should they remain genuinely rare chance discoveries?
+25. **G25** Which humor fits: pure absurdity, memes, odd silent jump scares, or light horror? What is out of place?
+26. **G26** Should random guests and events be rare or occur in almost every session? Should players be able to replay scenes?
+27. **G27** Should there be a collection journal with discoveries and silhouettes of unknown items? What may it spoil?
+28. **G28** Should there be multiple saves, a guest mode, or one personal home with progress export?
+29. **G29** Should many actions be visible, or should some require a long press or a menu? Where should Back always work?
+30. **G30** When sound is added, what matters most: soft clicks, short pet tunes, event sounds, or background themes?
+31. **G31** Which other games, memes, shows, or toys set the right mood? Which elements should be original?
+32. **G32 ⭐** What would make the next release feel successful: one very lively pet, a fully lived-in room, a new main game, or a combination?
 
 ## Original prototype sequence
 
 These were the steps for the earlier prototype. The [next-release creative brief](#next-release-creative-brief) defines the current scope.
 
-1. Прототип спальни: крупный Сахур в спокойной сцене, скрытый интерфейс, отдельный режим ухода и одна самостоятельная выходка.
-2. Проверить сценарий «Сахур ворчит → кормление → короткая игра → возврат в комнату» и приоритеты коротких реакций. Затем добавить фон ванной и кухни и первые простые сценки.
-3. Прототип отдельного вызова визита и разблокировки. После этого проверить формат одежды на одном аксессуаре и одной позе; группы персонажей вводить по мере появления ассетов.
-4. Изменения ввода, правил и формата сохранений сверять с [архитектурой](architecture.md) до реализации. Проверять загрузку существующего прогресса, отрисовку на Mac, кросс-сборку и нагрузку на ESP32-S3.
+1. Prototype the bedroom with a large Sahur in an idle scene, hidden controls, a separate Care mode, and one autonomous antic.
+2. Test the sequence “Sahur grumbles → feed → play a short game → return to the room” and check short-reaction priorities. Then add the bathroom and kitchen backgrounds and the first simple scenes.
+3. Prototype a separate control to trigger a visit and unlock a resident. Then check the clothing format with one accessory and one pose. Introduce character groups as assets arrive.
+4. Check changes to input, rules, and the save format against the [architecture](architecture.md) before implementation. Verify loading existing progress, rendering on Mac, cross-compilation, and resource use on ESP32-S3.
