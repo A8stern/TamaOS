@@ -1,281 +1,281 @@
-# Тамагочи: комплектующие и контекст проекта
+# Tamagotchi components and project context
 
-Дата документа: 19 ноября 2026 года.
+Document date is November 19, 2026.
 
-Документ предназначен для переноса проекта в другой чат и дальнейшей разработки. Состав восстановлен по последнему проверенному комплекту в корзине Ozon; пользователь сообщил, что комплектующие заказаны. История оформленных заказов отдельно не проверялась. Характеристики взяты из ранее просмотренных карточек, фотографий и документации; физическая проверка деталей ещё не выполнялась.
+This document supports handing the project over to another chat and continuing development. The list comes from the last checked Ozon cart. The user reported placing the order. The order history was not checked separately. Specifications come from listings, photos, and documentation reviewed at the time. The parts had not yet been physically checked.
 
-## 1. Что собираем
+## 1. What we are building
 
-Настольный прототип собственного тамагочи:
+A custom desktop Tamagotchi prototype:
 
-- Микроконтроллер ESP32-S3, программа на **Rust**.
-- Цветной экран около 2″; в итоговом комплекте **2,4″ ST7789V**.
-- Управление вращением энкодера, нажатием на энкодер и отдельными кнопками.
-- Простые звуки и мелодии, генерируемые программой, через **пассивный зуммер**.
-- Питание от компьютера или USB-зарядки. Аккумулятор и зарядный модуль не используются.
-- Первая сборка **без пайки**: готовые штырьковые разъёмы, провода Dupont и беспаечная макетная плата.
-- Корпуса пока нет. Не требуется уместить всё на одной макетной плате или обеспечить постоянную работу устройства.
+- ESP32-S3 microcontroller running a program written in **Rust**.
+- A color display around 2″. The final kit includes a **2.4″ ST7789V**.
+- Controls use encoder rotation, the encoder push switch, and separate buttons.
+- Software generates simple sounds and melodies through a **passive buzzer**.
+- Power comes from a computer or USB charger. The design uses no battery or charging module.
+- The first assembly is **solderless**, using preinstalled pin headers, Dupont leads, and a solderless breadboard.
+- There is no enclosure yet. The parts can be spread across the work surface, and continuous operation is outside the initial requirements.
 
-Не заменять звук на проигрывание файлов с microSD: пользователь хочет генерировать его в Rust. Полноценный динамик с аудиоусилителем для первой версии не нужен.
+Generate sound in Rust as requested. microSD audio playback and a full speaker with an amplifier are outside the first version.
 
-## 2. Итоговый состав
+## 2. Final parts list
 
-Цены — зафиксированные при подборе, не текущие предложения и не подтверждённая сумма оплаты. Каждая позиция была в корзине в количестве одной упаковки/штуки.
+These prices were recorded during selection and represent historical listings. The actual amount paid was not confirmed. The cart contained one unit or pack per line.
 
-| № | Компонент | Количество внутри позиции | Цена при подборе | Артикул Ozon |
+| No. | Component | Quantity per line | Price at selection | Ozon item number |
 |---|---|---|---:|---|
-| 1 | ESP32-S3-DevKitC-1 N16R8, USB-C, припаянные пины | 1 плата | 790 ₽ | 5648908176 |
-| 2 | TFT SPI ST7789V, 2,4″, 240 × 320 | 1 экран | 517 ₽ | 2943937148 |
-| 3 | Энкодер KY-040 / HW-040 с нажатием и ручкой | 1 модуль | 171 ₽ | 3500519336 |
-| 4 | Пассивный зуммер KY-006 / HW-508 | 1 модуль | 238 ₽ | 1633038085 |
-| 5 | Плата драйвера ULN2003, «ТИП2» | 1 модуль | 133 ₽ | 3475232775 |
-| 6 | Беспаечная макетная плата MB102, 830 точек | 1 плата | 254 ₽ | Не сохранён |
-| 7 | Провода Dupont, 20 см, три вида | 120 проводов: 40 + 40 + 40 | 283 ₽ | Не сохранён |
-| 8 | Тактовые кнопки KAN0610-0731B, 6 × 6 × 7 мм | 10 кнопок | 114 ₽ | Не сохранён |
-| 9 | Мультиметр DT830B | 1 прибор | 427 ₽ | Не сохранён |
+| 1 | ESP32-S3-DevKitC-1 N16R8, USB-C, presoldered pins | 1 board | 790 ₽ | 5648908176 |
+| 2 | ST7789V SPI TFT, 2.4″, 240 × 320 | 1 display | 517 ₽ | 2943937148 |
+| 3 | KY-040 / HW-040 encoder with push switch and knob | 1 module | 171 ₽ | 3500519336 |
+| 4 | KY-006 / HW-508 passive buzzer | 1 module | 238 ₽ | 1633038085 |
+| 5 | ULN2003 driver board, Type 2 (`ТИП2`) | 1 module | 133 ₽ | 3475232775 |
+| 6 | MB102 solderless breadboard, 830 points | 1 board | 254 ₽ | Unrecorded |
+| 7 | Dupont leads, 20 cm, three types | 120 leads: 40 + 40 + 40 | 283 ₽ | Unrecorded |
+| 8 | KAN0610-0731B tactile switches, 6 × 6 × 7 mm | 10 switches | 114 ₽ | Unrecorded |
+| 9 | DT830B multimeter | 1 meter | 427 ₽ | Unrecorded |
 
-**Итого при подборе: 2 927 ₽ по показанной скидке; 3 201 ₽ при другом способе оплаты.**
+**Total at selection was 2,927 ₽ with the displayed discount or 3,201 ₽ with another payment method.**
 
-Дополнительно уже есть USB-C-кабель Apple с передачей данных. В корзину новый кабель не добавляли.
+An Apple USB-C data cable is already available. No new cable was added to the cart.
 
-Для четырёх позиций артикулы и ссылки не сохранились. Не подменять их ссылками на похожие товары: точные карточки можно восстановить из заказа пользователя.
+Item numbers and links for four lines were not recorded. Recover the exact listings from the user's order instead of substituting links to similar items.
 
-## 3. Микроконтроллер ESP32-S3
+## 3. ESP32-S3 microcontroller
 
-**Карточка:** [ESP32-S3-DevKitC-1 N16R8](https://www.ozon.ru/product/5648908176/).
+**Listing** [ESP32-S3-DevKitC-1 N16R8](https://www.ozon.ru/product/5648908176/).
 
-**Название предложения:** «Отладочная плата ESP32-S3-DevKitC-1 N16R8, Wi-Fi + Bluetooth, USB-C, для Arduino / ESP-IDF / MicroPython пины припаяны».
+**Listing title** “ESP32-S3-DevKitC-1 N16R8 development board, Wi-Fi + Bluetooth, USB-C, for Arduino / ESP-IDF / MicroPython, presoldered pins.”
 
-**Продавец при подборе:** Chiky Mony.
+**Seller at selection** Chiky Mony.
 
-### Характеристики и роль
+### Specifications and role
 
-- ESP32-S3 — основной контроллер устройства; управляет экраном, читает кнопки и энкодер, формирует сигнал звука.
-- Обозначение **N16R8** соответствует 16 МБ Flash и 8 МБ PSRAM.
-- Логические уровни GPIO — **3,3 В**.
-- На плате есть выводы питания 3,3 В, 5 В и GND.
-- На фотографиях — два USB-C-разъёма и припаянные штырьковые гребёнки.
-- Указанные в карточке габариты — примерно 55 × 30 × 8 мм; размеры конкретной платы стоит проверить после получения.
+- The ESP32-S3 is the main controller. It drives the display, reads buttons and the encoder, and generates the sound signal.
+- The **N16R8** designation corresponds to 16 MB of Flash and 8 MB of PSRAM.
+- GPIO logic levels are **3.3 V**.
+- The board exposes 3.3 V, 5 V, and GND pins.
+- The photos show two USB-C connectors and soldered pin headers.
+- The listing gives approximate dimensions of 55 × 30 × 8 mm. Check the dimensions of the actual board after receipt.
 
-В общей части описания продавца встречались противоречивые данные о памяти. Выбор сделан по названию N16R8 и фотографиям. Реальный объём памяти желательно подтвердить при первом подключении.
+The seller's general description gave conflicting memory specifications. Selection was based on the N16R8 title and photos. Confirm the actual memory capacity during the first connection if possible.
 
-### Подключение и размещение
+### Connection and placement
 
-Питать первую сборку через USB платы. Все модули должны иметь общий GND. Не подавать 5 В на сигнальные GPIO.
+Power the first assembly through the board's USB port. All modules must share GND. Never apply 5 V to signal GPIOs.
 
-Плату можно расположить рядом с макеткой и подключить проводами с гнездовыми концами. Широкая ESP32 при установке непосредственно на макетку может закрыть удобные отверстия по бокам — это не повод покупать вторую макетку.
+The board can sit beside the breadboard and connect with female-ended leads. A wide ESP32 board can cover useful holes along the sides when mounted directly on the breadboard. This alone does not require a second breadboard.
 
-Точное назначение двух USB-портов сверить по маркировке полученной платы: у совместимых плат расположение разъёмов может отличаться от оригинальной DevKitC.
+Check the functions of both USB ports against the received board's markings. Compatible boards may place connectors differently from the original DevKitC.
 
 ### Rust
 
-ESP32-S3 поддерживается экосистемой Espressif Rust. Возможны `esp-hal` и подход на ESP-IDF; окончательный стек ещё не выбран. Для S3 нужно учитывать Xtensa-архитектуру и соответствующий инструментарий.
+The Espressif Rust ecosystem supports the ESP32-S3. Options include `esp-hal` and an ESP-IDF approach. The final stack had yet to be selected. The S3 requires consideration of its Xtensa architecture and the corresponding toolchain.
 
-Распиновка проекта пока **не назначена**. При её выборе учитывать занятые Flash/PSRAM выводы, загрузочные выводы и USB. В частности, на варианте с Octal PSRAM GPIO35–37 нельзя автоматически считать свободными. Не использовать GPIO0, 3, 45, 46 без понимания их загрузочных функций и ограничений.
+Project GPIO assignments are **still open**. Account for pins used by Flash and PSRAM, bootstrapping pins, and USB when choosing them. In particular, do not assume GPIO35–37 are free on the Octal PSRAM variant. Avoid GPIO0, 3, 45, and 46 unless their bootstrapping functions and limitations are understood.
 
-## 4. Цветной экран ST7789V 2,4″
+## 4. ST7789V 2.4″ color display
 
-**Карточка:** [TFT SPI ST7789V 2,4″](https://www.ozon.ru/product/2943937148/).
+**Listing** [ST7789V SPI TFT, 2.4″](https://www.ozon.ru/product/2943937148/).
 
-**Название предложения:** «TFT дисплей SPI, цветной, на базе ST7789V (2.4 дюйма) — 1шт».
+**Listing title** “SPI color TFT display based on ST7789V (2.4 inches), 1 unit.”
 
-**Продавец при подборе:** Электро-Кот.
+**Seller at selection** Elektro-Kot (`Электро-Кот`).
 
-### Характеристики
+### Specifications
 
-- Диагональ: **2,4″**.
-- Контроллер: **ST7789V**.
-- Разрешение: **240 × 320 пикселей**; 320 × 240 при горизонтальной ориентации.
-- Интерфейс: SPI.
-- Питание по карточке: 3,3–5 В.
-- Логические уровни: 3,3 В TTL.
-- Габариты платы по карточке: **77 × 42 мм**.
-- Активная область по карточке: около 36,7 × 49 мм.
-- На фотографиях — красная плата с установленной штырьковой гребёнкой и слотом microSD с обратной стороны.
+- Diagonal: **2.4″**.
+- Controller: **ST7789V**.
+- Resolution: **240 × 320 pixels**, or 320 × 240 in landscape.
+- Interface: SPI.
+- Supply according to the listing: 3.3–5 V.
+- Logic levels: 3.3 V TTL.
+- Board dimensions according to the listing: **77 × 42 mm**.
+- Active area according to the listing: about 36.7 × 49 mm.
+- The photos show a red board with a pin header fitted and a microSD slot on the back.
 
-Наличие припаянного основного разъёма оценено по фотографиям именно этой карточки. Ответы продавца о других размерах экрана не являются подтверждением комплектации версии 2,4″. После получения проверить соответствие фотографиям.
+The photos in this specific listing suggest the main header comes soldered. The seller's answers about other sizes do not confirm what ships with the 2.4″ version. Compare the received module with the photos.
 
-### Подключение
+### Connections
 
-Для изображения обычно нужны питание, земля, SPI CLK/SCK, MOSI, CS, DC и RESET. Названия на плате могут быть `SCK`, `SDI`, `SDA`, `DC`, `RS`, `RST` и т. п.; сверять по фактической маркировке, а не по порядку контактов другого экрана.
+The display typically needs power, ground, SPI CLK/SCK, MOSI, CS, DC, and RESET. Board labels may include `SCK`, `SDI`, `SDA`, `DC`, `RS`, or `RST`. Follow the actual markings since another display may use a different pin order.
 
-Подсветку подключать с учётом схемы конкретного модуля. Не считать вывод LED обычным малоточным логическим входом и не питать подсветку напрямую от GPIO без проверки схемы. Отдельного PWM-управления яркостью для первого запуска не требуется.
+Follow the specific module's circuit when connecting the backlight. Do not assume the LED pin is a low-current logic input or power the backlight directly from a GPIO without checking the circuit. Separate PWM brightness control is unnecessary for the first startup.
 
-microSD в первой версии не используется. Возможные дополнительные контакты для карты памяти или сенсорного контроллера не нужно подключать. Сенсорное управление в проекте не предусмотрено; наличие дополнительных контактов само по себе не означает установленный сенсор.
+The first version uses no microSD. Leave any extra memory-card or touch-controller pins disconnected. Touch input is outside project scope, and extra pins alone do not establish that a touch sensor is fitted.
 
-### Rust и механика
+### Rust and mechanical fit
 
-Для экрана подходит семейство драйверов ST7789, например модель ST7789 в `mipidsi`, совместно с `embedded-graphics`. При первом запуске настроить ориентацию, цветовой порядок и при необходимости смещения для конкретной панели.
+An ST7789-family driver is suitable, such as the ST7789 model in `mipidsi` with `embedded-graphics`. At first startup, configure orientation, color order, and any offsets for the specific panel.
 
-Экран располагается отдельно от макетной платы. На его штырьки надеваются гнездовые концы Dupont. Прямая или угловая гребёнка меняет направление выхода проводов, но не требует другого электрического интерфейса. Для корпуса потребуется учитывать выступающие разъёмы и место под изгиб проводов.
+Position the display separately from the breadboard. Attach female Dupont ends to its pin header. A straight or right-angle header changes the direction of the wires while retaining the same electrical interface. Allow for protruding connectors and space to bend the wires when designing the enclosure.
 
-## 5. Энкодер KY-040 / HW-040
+## 5. KY-040 / HW-040 encoder
 
-**Карточка:** [Энкодер с кнопкой и ручкой](https://www.ozon.ru/product/3500519336/).
+**Listing** [Encoder with push switch and knob](https://www.ozon.ru/product/3500519336/).
 
-**Продавец при подборе:** Полюс.
+**Seller at selection** Polyus (`Полюс`).
 
-- Механический поворотный энкодер, отслеживает вращение в обе стороны.
-- Нажатие на вал работает как отдельная кнопка.
-- Ручка включена в комплект.
-- На фотографиях видна припаянная пятиконтактная гребёнка.
-- Типичные обозначения выводов: `CLK`, `DT`, `SW`, `+`, `GND`.
+- The mechanical rotary encoder detects rotation in both directions.
+- Pressing the shaft works as a separate button.
+- A knob is included.
+- The photos show a soldered five-pin header.
+- Typical pin labels are `CLK`, `DT`, `SW`, `+`, and `GND`.
 
-Для ESP32 модуль планируется питать от **3,3 В**, чтобы подтяжки модуля не подавали 5 В на GPIO. Хотя в карточке указано 5 В, это механический модуль; фактическую разводку и подтяжки проверить по полученной плате.
+The plan is to power the module at **3.3 V** so its pull-ups cannot apply 5 V to the ESP32 GPIOs. The listing specifies 5 V, and this is a mechanical module. Check the actual traces and pull-ups on the received board.
 
-`CLK` и `DT` подключаются к двум цифровым входам, `SW` — к третьему. В программе потребуется обработка дребезга и последовательности состояний энкодера. Модуль может лежать рядом с макеткой, соединяясь готовыми проводами.
+Connect `CLK` and `DT` to two digital inputs and `SW` to a third. Software needs to handle contact bounce and the encoder state sequence. The module can sit beside the breadboard with premade leads.
 
-## 6. Пассивный зуммер KY-006 / HW-508
+## 6. KY-006 / HW-508 passive buzzer
 
-**Карточка:** [Пассивный зуммер](https://www.ozon.ru/product/1633038085/).
+**Listing** [Passive buzzer](https://www.ozon.ru/product/1633038085/).
 
-**Продавец при подборе:** Goujon.
+**Seller at selection** Goujon.
 
-- Пассивный звуковой модуль: частота звука задаётся внешним периодическим сигналом.
-- Подходит для писков, сигналов событий и простых одноголосных мелодий.
-- Не предназначен для качественного воспроизведения речи и музыки.
-- По карточке: питание 1,5–15 В, диапазон частот 1,5–2,5 кГц; это данные продавца, а не гарантия равномерной громкости во всём диапазоне.
-- Размер платы по описанию: около 18 × 14 мм.
-- На фотографии — плата с припаянным трёхконтактным разъёмом.
+- This is a passive sound module. An external periodic signal sets the sound frequency.
+- It suits beeps, event cues, and simple monophonic melodies.
+- It is unsuitable for high-quality reproduction of speech or music.
+- The listing states a 1.5–15 V supply and a 1.5–2.5 kHz frequency range. These seller figures do not guarantee uniform volume across the range.
+- The listing gives a board size of about 18 × 14 mm.
+- The photo shows a board with a soldered three-pin header.
 
-Для формирования тона ESP32 будет выдавать PWM; изменение частоты даёт ноты, включение и выключение — длительность и паузы. Аппаратный PWM предпочтительнее переключения GPIO программными задержками.
+The ESP32 will generate PWM for tones. Frequency changes produce notes, and switching the output on and off controls durations and pauses. Prefer hardware PWM to toggling GPIO through software delays.
 
-Зуммер выбран вместе с отдельным драйвером ULN2003. Не подключать его нагрузку напрямую к GPIO: точный ток и тип излучателя конкретного экземпляра не подтверждены.
+The buzzer was selected with a separate ULN2003 driver. Do not connect its load directly to a GPIO. The exact current and transducer type of the received part are unconfirmed.
 
-На похожих KY-006 крайние контакты обозначены `S` и `−`, средний может быть не подключён. **Полярность, роль контакта S и отсутствие соединения среднего вывода нужно проверить на полученной плате**, прежде чем применять схему ниже. Нельзя автоматически считать S логическим входом встроенного усилителя.
+On similar KY-006 boards, the outer pins are labeled `S` and `−`, and the middle pin may be unconnected. **Verify polarity, the function of pin S, and whether the middle pin is unconnected on the received board** before using the circuit below. Do not assume S is a logic input to a built-in amplifier.
 
-## 7. Драйвер ULN2003 «ТИП2»
+## 7. ULN2003 driver, Type 2 (`ТИП2`)
 
-**Карточка:** [ULN2003, ТИП2](https://www.ozon.ru/product/3475232775/).
+**Listing** [ULN2003, Type 2](https://www.ozon.ru/product/3475232775/).
 
-**Продавец при подборе:** TIXER.
+**Seller at selection** TIXER.
 
-### Зачем нужен
+### Purpose
 
-ULN2003 позволяет слабым управляющим сигналом ESP32 коммутировать ток звуковой нагрузки. Он используется как ключ, а не как цифровой аудиоусилитель или ЦАП.
+The ULN2003 uses a low-current ESP32 control signal to switch the sound load current. Its role is switching. It provides neither a digital audio amplifier nor a DAC.
 
-На фотографии выбранной платы видны:
+The selected board's photo shows:
 
-- Припаянные контакты входов `IN1`–`IN7`.
-- Доступные выходы каналов 1–7.
-- Контакты питания и земли.
-- Белый моторный разъём, светодиоды и перемычка питания.
+- Soldered inputs `IN1`–`IN7`.
+- Accessible outputs for channels 1–7.
+- Power and ground pins.
+- A white motor connector, LEDs, and a power jumper.
 
-Мотор и ответная часть белого разъёма не нужны: используем доступные штырьки. Микросхема содержит входные резисторы и защитные диоды. Для малой нагрузки зуммера управление от 3,3 В допустимо по характеристикам ULN2003A; это не означает совместимость любой нагрузки платы с 3,3 В.
+Use the accessible pins. The motor and the mating plug for the white connector are unnecessary. The chip includes input resistors and clamp diodes. The ULN2003A specifications allow 3.3 V control for the small buzzer load. Verify 3.3 V control compatibility separately for any other load on the board.
 
-### Планируемая схема звука
+### Planned audio circuit
 
-Это функциональная схема, а не проверенная по экземпляру таблица контактов:
+This functional diagram still requires pin verification on the received module.
 
 ```text
-GPIO ESP32 с PWM ───── IN1 ULN2003
-GND ESP32 ─────────── GND ULN2003
-+5 В от платы ESP32 ─ положительный вывод пассивного зуммера
-OUT1 ULN2003 ──────── отрицательный вывод пассивного зуммера
-COM защитных диодов ─ +5 В
+ESP32 GPIO with PWM ─── ULN2003 IN1
+ESP32 GND ───────────── ULN2003 GND
++5 V from ESP32 board ─ passive buzzer positive terminal
+ULN2003 OUT1 ────────── passive buzzer negative terminal
+Clamp diode COM ─────── +5 V
 ```
 
-Выход ULN2003 замыкает нагрузку на землю; он не выдаёт положительное питание. На транзисторе есть падение напряжения, поэтому на зуммере будет меньше полных 5 В.
+The ULN2003 output switches the load to ground and supplies no positive voltage. The transistor's voltage drop leaves less than the full 5 V across the buzzer.
 
-Связь `COM` с контактом питания и положение перемычки необходимо сверить по плате. Нельзя без проверки считать любой контакт `VCC` прямым выводом COM. Отдельные резистор и защитный диод в исходную схему не заложены: они предусмотрены внутри микросхемы при правильном подключении.
+Verify the `COM` connection to the power pin and the jumper position on the received board. Check any `VCC` pin before treating it as a direct COM connection. The original circuit does not include a separate resistor or clamp diode because the chip provides them when wired correctly.
 
-## 8. Беспаечная макетная плата MB102
+## 8. MB102 solderless breadboard
 
-- 830 контактных точек.
-- Используется для кнопок и распределения питания.
-- Провода и выводы компонентов вставляются без пайки.
-- Центральные группы отверстий и боковые шины имеют разную внутреннюю коммутацию.
+- 830 tie points.
+- Used for buttons and power distribution.
+- Accepts wires and component leads without soldering.
+- The central hole groups and side rails have different internal connections.
 
-Не считать все отверстия одной длинной строки соединёнными. Питающие шины у некоторых макеток разорваны посередине; при необходимости соединить участки перемычками из имеющегося набора. Полосы питания с разных сторон также не обязаны быть соединены.
+Do not assume all holes in one long row are connected. Some breadboards have a break in the middle of the power rails. Bridge rail sections with leads from the available set if needed. Rails on opposite sides may also be isolated from one another.
 
-ESP32, экран, энкодер и звуковые модули можно разместить рядом. Сборка спланирована как настольный прототип; размещение всех деталей непосредственно на MB102 не гарантировалось.
+The ESP32, display, encoder, and audio modules can sit beside the breadboard. The build was planned as a desktop prototype and there was no guarantee that every part would fit directly on the MB102.
 
-## 9. Провода Dupont
+## 9. Dupont leads
 
-Одна упаковка, длина около **20 см**, всего **120 отдельных проводов**:
+One pack of approximately **20 cm** leads contains **120 individual wires**:
 
-- 40 «папа—папа»: штырёк с обеих сторон.
-- 40 «мама—мама»: гнездо с обеих сторон.
-- 40 «папа—мама»: штырёк и гнездо.
+- 40 male-to-male, with a pin at both ends.
+- 40 female-to-female, with a socket at both ends.
+- 40 male-to-female, with one pin and one socket.
 
-Стандартный шаг разъёмов — 2,54 мм. На штырьки модулей надевается «мама», в отверстия макетки вставляется «папа». Для соединения двух модулей со штырьками используется «мама—мама».
+The standard connector pitch is 2.54 mm. Female ends fit over module pins and male ends plug into the breadboard. Use female-to-female leads between two modules with pin headers.
 
-Предварительная оценка на сборку с несколькими кнопками — около **25–35 проводов**, включая питание и перемычки. Набор даёт запас; дополнительных проводов для исходной конфигурации не планировалось.
+The preliminary estimate for an assembly with several buttons is about **25–35 leads**, including power leads and jumpers. The pack leaves spares. The original configuration assumes no additional leads.
 
-Обжимать, зачищать и паять эти провода не требуется. Цвет провода не задаёт его функцию: отдельно придерживаться выбранных цветов питания и земли и проверять подключения по подписям.
+These leads require no crimping, stripping, or soldering. Use consistent chosen colors for power and ground and verify connections against their labels. Lead color alone does not determine its function.
 
-## 10. Кнопки KAN0610-0731B
+## 10. KAN0610-0731B buttons
 
-- Тактовые кнопки, размер 6 × 6 × 7 мм.
-- В упаковке 10 штук; число используемых кнопок в интерфейсе ещё не определено.
-- Четыре вывода, монтаж в отверстия. При установке в макетку может потребоваться аккуратно подправить разводку ножек.
+- Tactile switches measuring 6 × 6 × 7 mm.
+- The pack contains 10 switches. The number needed for the interface is undecided.
+- Four through-hole leads. They may need careful adjustment to fit the breadboard.
 
-У обычной четырёхвыводной кнопки контакты образуют две постоянно соединённые пары; нажатие соединяет пары между собой. Проверить пары мультиметром, чтобы ошибочно не подключить GPIO и землю к уже соединённым выводам.
+A standard four-lead button has two pairs that are permanently connected internally. Pressing the button connects the two pairs. Identify the pairs with a multimeter so GPIO and ground do not end up on leads that are already connected.
 
-План подключения: кнопка между GPIO и GND, вход с внутренней подтяжкой ESP32 вверх. Тогда отпущенная кнопка читается как высокий уровень, нажатая — как низкий. Для такой схемы отдельные внешние резисторы не заложены. Дребезг обрабатывается программно.
+The planned circuit puts the button between GPIO and GND and enables the ESP32's internal pull-up on the input. The released button reads high and the pressed button reads low. This circuit has no separate external resistors. Software handles debounce.
 
-## 11. Мультиметр DT830B
+## 11. DT830B multimeter
 
-- Вспомогательный прибор, не часть электрической схемы тамагочи.
-- Нужен для проверки напряжений, сопротивления, соединений кнопок и шин макетки.
-- У выбранного варианта **нет звуковой прозвонки**: соединения проверять по показаниям сопротивления.
+- A bench aid outside the Tamagotchi circuit.
+- Used to check voltage, resistance, button connections, and breadboard rails.
+- The selected model has **no audible continuity mode**. Check connections using the resistance reading.
 
-Наличие и тип батарейки в конкретной поставке не зафиксированы. Это нужно проверить при получении; возможная батарейка относится только к мультиметру, а не к питанию тамагочи.
+The battery type and whether one is included were not recorded for this order. Check on receipt. Any battery is for the multimeter alone.
 
-Сопротивление и соединения проверять при отключённом питании схемы. Не включать прибор в режиме измерения тока напрямую между 5 В и GND.
+Turn circuit power off before checking resistance and continuity. Never connect the meter in current mode directly between 5 V and GND.
 
-## 12. USB и питание
+## 12. USB and power
 
-У пользователя есть USB-C-кабель Apple с передачей данных. Для первого запуска нужен кабель между компьютером и USB-портом ESP32, поддерживающий данные; одна только форма Type-C не гарантирует эту возможность у произвольного кабеля.
+The user has an Apple USB-C data cable. The first startup requires a data-capable cable between the computer and the ESP32 USB port. A Type-C connector alone does not establish that a cable carries data.
 
-Исходная схема питания:
+Original power plan:
 
-| Цепь | Планируемое питание |
+| Circuit | Planned power |
 |---|---|
-| ESP32-S3 | Через USB |
-| Энкодер | 3,3 В |
-| Сигналы экрана | Только уровни 3,3 В |
-| Питание экрана | По маркировке и схеме полученного модуля, в заявленном диапазоне 3,3–5 В |
-| Зуммер через ULN2003 | От линии 5 В |
-| Кнопки | GPIO с внутренними подтяжками, замыкание на GND |
+| ESP32-S3 | USB |
+| Encoder | 3.3 V |
+| Display signals | 3.3 V logic only |
+| Display power | According to the received module's markings and circuit, within the claimed 3.3–5 V range |
+| Buzzer through ULN2003 | 5 V rail |
+| Buttons | GPIOs with internal pull-ups, switched to GND |
 
-Все земли общие. Не соединять шины 3,3 В и 5 В. Подключение питания экрана и его подсветки окончательно определить по полученной плате; универсальная распиновка для всех ST7789 здесь не предполагается.
+All grounds are common. Keep the 3.3 V and 5 V rails separate. Finalize display and backlight power based on the received board. ST7789 modules can have different pinouts.
 
-## 13. Что не входит и почему
+## 13. Excluded items and reasons
 
-- **Аккумулятор, powerbank, зарядный модуль:** пока питание от USB; свой powerbank у пользователя уже есть.
-- **Полноценный динамик и MAX98357A / SSM3582:** заменены более простым звуком через пассивный зуммер.
-- **DFPlayer Mini и microSD для звука:** не подходят выбранному подходу генерации звука в Rust.
-- **Клещи / стриппер:** готовые Dupont не нужно зачищать или обжимать; отдельного динамика с требующими обработки проводами больше нет.
-- **Набор отвёрток:** для исходной сборки не нужен.
-- **Паяльник:** первая версия рассчитана на уже припаянные разъёмы.
-- **Корпус:** ещё не выбран и не спроектирован.
+- **Battery, power bank, charging module.** The current design uses USB power. The user already owns a power bank.
+- **Full speaker and MAX98357A / SSM3582.** A passive buzzer provides simpler sound.
+- **DFPlayer Mini and microSD audio.** These do not fit the selected approach of generating audio in Rust.
+- **Crimping or stripping tools.** Premade Dupont leads need neither. There is no longer a separate speaker with leads to prepare.
+- **Screwdriver set.** The initial build does not require one.
+- **Soldering iron.** The first version uses presoldered connectors.
+- **Enclosure.** It has yet to be selected or designed.
 
-Ранее выбранный экран 2″ был исключён: выяснилось, что его гребёнку нужно паять. Итоговый экран — именно **2,4″, артикул 2943937148**, а не старый вариант 2″.
+The earlier 2″ screen was dropped because its header needed soldering. The final selection is the **2.4″ screen, item number 2943937148**.
 
-## 14. Что проверить после получения
+## 14. Checks after receipt
 
-1. Сверить маркировку ESP32 N16R8, экран ST7789V и остальные модули с заказом.
-2. Убедиться, что нужные гребёнки действительно припаяны, а не лежат отдельно в пакете.
-3. Сфотографировать обе стороны экрана, зуммера и ULN2003 для окончательной схемы контактов.
-4. Проверить питание 3,3 В / 5 В и соединения шин макетки.
-5. Уточнить контакты зуммера и связь COM с питанием на ULN2003.
-6. Назначить конкретные GPIO ESP32 под SPI, энкодер, кнопки и PWM.
-7. Проверить по отдельности экран, входы управления и звук; затем объединить.
+1. Check the ESP32 N16R8 marking, the ST7789V display, and the other modules against the order.
+2. Confirm that the required headers are soldered in place and have not shipped loose in the bag.
+3. Photograph both sides of the display, buzzer, and ULN2003 to establish the final pin map.
+4. Check the 3.3 V and 5 V supplies and the breadboard rail connections.
+5. Identify the buzzer pins and verify how COM connects to power on the ULN2003.
+6. Assign specific ESP32 GPIOs for SPI, the encoder, buttons, and PWM.
+7. Check the display, control inputs, and sound individually before integrating them.
 
-Дополнительные провода и инструмент для обработки проводов по исходной схеме не нужны. Однако комплект ещё не проверен физически: соответствие поставки карточкам, конкретные обозначения контактов и питание подсветки остаются пунктами проверки.
+The original plan needs no extra leads or wire-preparation tools. The kit had not yet been physically checked. Confirm that the delivery matches the listings, verify the specific pin labels, and determine the backlight power requirements.
 
-## 15. Справочная документация
+## 15. Reference documentation
 
-- [ESP32-S3-DevKitC-1: руководство Espressif](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32s3/esp32-s3-devkitc-1/user_guide_v1.0.html). Это документация референсной платы; совместимая плата продавца может отличаться разводкой и расположением USB.
-- [esp-hal для ESP32-S3](https://docs.espressif.com/projects/rust/esp-hal/main/esp32s3/esp_hal/index.html).
+- [Espressif ESP32-S3-DevKitC-1 user guide](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32s3/esp32-s3-devkitc-1/user_guide_v1.0.html). This covers the reference board. The seller's compatible board may have different routing and USB connector placement.
+- [esp-hal for ESP32-S3](https://docs.espressif.com/projects/rust/esp-hal/main/esp32s3/esp_hal/index.html).
 - [mipidsi](https://docs.rs/mipidsi/latest/mipidsi/).
-- [Модель ST7789 в mipidsi](https://docs.rs/mipidsi/latest/mipidsi/models/struct.ST7789.html).
-- [ULN2003A: Texas Instruments](https://www.ti.com/product/ULN2003A).
-- [USB-C-кабель Apple 60 Вт](https://www.apple.com/shop/product/mw493am/a/60w-usb-c-charge-cable-1-m): пример кабеля с передачей данных USB 2.
+- [ST7789 model in mipidsi](https://docs.rs/mipidsi/latest/mipidsi/models/struct.ST7789.html).
+- [Texas Instruments ULN2003A](https://www.ti.com/product/ULN2003A).
+- [Apple 60 W USB-C cable](https://www.apple.com/shop/product/mw493am/a/60w-usb-c-charge-cable-1-m), an example of a cable with USB 2 data support.
 
-Ссылки сохранены из проверки комплекта. Версии программных библиотек в проекте пока не зафиксированы.
+These links were retained from the kit review. Software library versions were not yet pinned in the project at the time.
 
-## 16. Краткий контекст для нового чата
+## 16. Brief context for a new chat
 
-> Я собираю настольный тамагочи без пайки и хочу программировать его на Rust. Заказанный комплект: ESP32-S3-DevKitC-1 N16R8 с припаянными пинами; SPI-экран ST7789V 2,4″ 240×320 с установленной гребёнкой; энкодер KY-040/HW-040 с кнопкой и ручкой; пассивный зуммер KY-006/HW-508; готовая плата ULN2003 ТИП2; MB102 на 830 точек; 120 проводов Dupont 20 см трёх видов; 10 кнопок 6×6×7 мм; мультиметр DT830B. USB-C-кабель с данными уже есть. Питание только от USB. Звуки нужно генерировать программно, без DFPlayer и аудиофайлов. Корпуса пока нет, модули можно расположить рядом с макеткой. Конкретная таблица GPIO ещё не составлена; перед сборкой нужно уточнить по полученным платам контакты зуммера, COM ULN2003 и питание подсветки экрана. Характеристики и артикулы приведены выше; не подменяй компоненты похожими без обсуждения.
+> I'm building a solderless desktop Tamagotchi and want to program it in Rust. The ordered kit includes an ESP32-S3-DevKitC-1 N16R8 with presoldered pins, a 2.4″ 240 × 320 ST7789V SPI display with the header fitted, a KY-040/HW-040 encoder with push switch and knob, a KY-006/HW-508 passive buzzer, a prefabricated ULN2003 Type 2 (`ТИП2`) board, an 830-point MB102, 120 Dupont leads of 20 cm in three types, 10 buttons measuring 6 × 6 × 7 mm, and a DT830B multimeter. I already have a USB-C data cable. Power is USB only. Generate sounds in software without a DFPlayer or audio files. There is no enclosure yet, and modules can sit next to the breadboard. The GPIO table is still open. Before assembly, check the buzzer pins, ULN2003 COM, and the display's backlight supply against the received boards. The specifications and item numbers above identify the parts. Discuss any substitutions before making them.
