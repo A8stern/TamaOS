@@ -1,6 +1,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod arcade;
 mod art;
 mod game;
 mod menu;

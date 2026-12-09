@@ -1,4 +1,5 @@
-use crate::game::{delivery_lane, recipe_ingredient, Game, Screen, GAMES, PETS, ROOMS, SNAKE_SIDE};
+use crate::arcade::{self, Legacy};
+use crate::game::{delivery_lane, recipe_ingredient, Game, Screen, PETS, ROOMS, SNAKE_SIDE};
 
 pub const WIDTH: u16 = 240;
 pub const HEIGHT: u16 = 320;
@@ -186,6 +187,7 @@ impl VisualFrame {
                 order,
                 score: 0,
             },
+            Arcade(round) => Arcade(round.visible()),
             Result { won, score, .. } => Result {
                 won,
                 score,
@@ -309,6 +311,9 @@ impl VisualFrame {
                 }
                 if af != bf {
                     region = region.cover(snake_cell(af)).cover(snake_cell(bf));
+                }
+                if al != bl {
+                    region = region.cover(area(190, 43, 12, 14));
                 }
                 Some(region)
             }
@@ -436,6 +441,19 @@ fn render<D: PixelOutput>(frame: &VisualFrame, out: &mut D) -> Result<(), D::Err
     ) {
         out.fill(0, 0, WIDTH, HEIGHT, CREAM)?;
     }
+    let legacy = match frame.screen {
+        Screen::Reaction { .. } => Some(Legacy::Reaction),
+        Screen::Catch { .. } => Some(Legacy::Catch),
+        Screen::Snake { .. } => Some(Legacy::Snake),
+        Screen::Rhythm { .. } => Some(Legacy::Rhythm),
+        Screen::Sneak { .. } => Some(Legacy::Sneak),
+        Screen::Delivery { .. } => Some(Legacy::Delivery),
+        Screen::Recipe { .. } => Some(Legacy::Recipe),
+        _ => None,
+    };
+    if let Some(game) = legacy {
+        draw_objective(out, game.objective(), 14)?;
+    }
     match frame.screen {
         Screen::Home => home(frame, out),
         Screen::Actions(item) => {
@@ -464,19 +482,31 @@ fn render<D: PixelOutput>(frame: &VisualFrame, out: &mut D) -> Result<(), D::Err
         }
         Screen::Menu(item) => {
             label(out, "ИГРАТЬ", 16, 63, 3, PLUM)?;
-            for (i, name) in GAMES.iter().enumerate() {
-                let y = 88 + i as u16 * 29;
+            number(out, item + 1, 136, 66)?;
+            label(out, "/", 173, 66, 2, PLUM)?;
+            number(out, arcade::COUNT, 187, 66)?;
+            for (row, index) in arcade::window(item, arcade::COUNT).enumerate() {
+                let Some(entry) = arcade::entry(index) else {
+                    break;
+                };
+                let y = 88 + row as u16 * 29;
                 panel(
                     out,
                     16,
                     y,
                     208,
                     25,
-                    if i == usize::from(item) { PEACH } else { PAPER },
+                    if index == item { PEACH } else { PAPER },
                 )?;
-                label(out, name, 26, y + 5, 2, PLUM)?;
+                label(out, entry.title, 26, y + 5, 2, PLUM)?;
             }
-            label(out, "ESC  НАЗАД", 16, 301, 1, PLUM)
+            label(out, "КРУТИ И НАЖМИ", 16, 301, 1, PLUM)
+        }
+        Screen::Arcade(round) => {
+            let (title, objective) = round.heading();
+            label(out, title, 16, 24, 2, PLUM)?;
+            draw_objective(out, objective, 52)?;
+            round.draw(out)
         }
         Screen::Rooms(item) => {
             label(out, "КОМНАТЫ", 16, 57, 2, PLUM)?;
@@ -520,6 +550,7 @@ fn render<D: PixelOutput>(frame: &VisualFrame, out: &mut D) -> Result<(), D::Err
             body, len, food, ..
         } => {
             label(out, "ЗМЕЙКА", 24, 40, 3, PLUM)?;
+            number(out, len, 190, 43)?;
             out.fill(20, 78, 200, 200, MINT)?;
             for (index, cell) in body[..usize::from(len)].iter().enumerate() {
                 let (x, y, _, _) = snake_cell(*cell).bounds();
@@ -551,6 +582,7 @@ fn render<D: PixelOutput>(frame: &VisualFrame, out: &mut D) -> Result<(), D::Err
             if width > 0 {
                 out.fill(34, 196, width, 4, PEACH)?;
             }
+            out.fill(104, 215, 24, 22, PAPER)?;
             number(out, score, 110, 219)?;
             label(out, "ENTER  В РИТМ", 21, 287, 2, PLUM)
         }
@@ -1575,7 +1607,12 @@ fn meter<D: PixelOutput>(
     number(out, value, 194, y + 17)
 }
 
-fn number<D: PixelOutput>(out: &mut D, value: u8, x: u16, y: u16) -> Result<(), D::Error> {
+pub(crate) fn number<D: PixelOutput>(
+    out: &mut D,
+    value: u8,
+    x: u16,
+    y: u16,
+) -> Result<(), D::Error> {
     number_at_scale(out, value, x, y, 2)
 }
 
@@ -1623,7 +1660,7 @@ fn button<D: PixelOutput>(
     label(out, title, x + 10, y + 9, 2, PLUM)
 }
 
-fn panel<D: PixelOutput>(
+pub(crate) fn panel<D: PixelOutput>(
     out: &mut D,
     x: u16,
     y: u16,
@@ -1636,7 +1673,7 @@ fn panel<D: PixelOutput>(
     out.fill(x + 3, y, w - 8, h, color)
 }
 
-fn label<D: PixelOutput>(
+pub(crate) fn label<D: PixelOutput>(
     out: &mut D,
     text: &str,
     x: u16,
@@ -1650,6 +1687,15 @@ fn label<D: PixelOutput>(
     Ok(())
 }
 
+fn draw_objective<D: PixelOutput>(out: &mut D, lines: &[&str], y: u16) -> Result<(), D::Error> {
+    for (row, line) in lines.iter().enumerate() {
+        for (col, ch) in line.chars().enumerate() {
+            glyph(out, ch, 10 + col as u16 * 11, y + row as u16 * 17, 2, PLUM)?;
+        }
+    }
+    Ok(())
+}
+
 fn glyph<D: PixelOutput>(
     out: &mut D,
     ch: char,
@@ -1658,7 +1704,7 @@ fn glyph<D: PixelOutput>(
     scale: u16,
     color: u16,
 ) -> Result<(), D::Error> {
-    let rows = match ch {
+    let rows = match ch.to_ascii_uppercase() {
         'А' | 'A' => [14, 17, 17, 31, 17, 17, 17],
         'Б' => [31, 16, 16, 30, 17, 17, 30],
         'В' => [30, 17, 17, 30, 17, 17, 30],
@@ -1713,6 +1759,29 @@ fn glyph<D: PixelOutput>(
         ':' => [0, 4, 4, 0, 4, 4, 0],
         ',' => [0, 0, 0, 0, 0, 4, 8],
         '.' => [0, 0, 0, 0, 0, 0, 4],
+        'B' => [30, 17, 17, 30, 17, 17, 30],
+        'D' => [30, 17, 17, 17, 17, 17, 30],
+        'F' => [31, 16, 16, 30, 16, 16, 16],
+        'G' => [14, 17, 16, 23, 17, 17, 14],
+        'H' => [17, 17, 17, 31, 17, 17, 17],
+        'I' => [14, 4, 4, 4, 4, 4, 14],
+        'J' => [7, 2, 2, 2, 2, 18, 12],
+        'K' => [17, 18, 20, 24, 20, 18, 17],
+        'L' => [16, 16, 16, 16, 16, 16, 31],
+        'P' => [30, 17, 17, 30, 16, 16, 16],
+        'Q' => [14, 17, 17, 17, 21, 18, 13],
+        'U' => [17, 17, 17, 17, 17, 17, 14],
+        'V' => [17, 17, 17, 17, 10, 10, 4],
+        'W' => [17, 17, 17, 21, 21, 21, 10],
+        'X' => [17, 17, 10, 4, 10, 17, 17],
+        'Y' => [17, 17, 10, 4, 4, 4, 4],
+        'Z' => [31, 1, 2, 4, 8, 16, 31],
+        'Ф' => [4, 14, 21, 21, 21, 14, 4],
+        'Э' => [14, 17, 1, 15, 1, 17, 14],
+        '-' => [0, 0, 0, 31, 0, 0, 0],
+        '+' => [0, 4, 4, 31, 4, 4, 0],
+        '/' => [1, 1, 2, 4, 8, 16, 16],
+        '&' => [12, 18, 20, 8, 21, 18, 13],
         _ => [0; 7],
     };
     for (row, bits) in rows.into_iter().enumerate() {
@@ -1754,6 +1823,79 @@ mod tests {
             assert!(w > 0 && h > 0 && x + w <= WIDTH && y + h <= HEIGHT);
             Ok(())
         }
+    }
+
+    #[test]
+    fn catalog_metadata_uses_drawable_glyphs_and_fits() {
+        #[derive(Default)]
+        struct Ink(bool);
+        impl PixelOutput for Ink {
+            type Error = core::convert::Infallible;
+            fn fill(
+                &mut self,
+                x: u16,
+                y: u16,
+                w: u16,
+                h: u16,
+                color: u16,
+            ) -> Result<(), Self::Error> {
+                self.0 = true;
+                Bounds.fill(x, y, w, h, color)
+            }
+        }
+
+        let check_glyphs = |text: &str| {
+            for ch in text.chars().filter(|ch| *ch != ' ') {
+                let mut ink = Ink::default();
+                glyph(&mut ink, ch, 0, 0, 2, PLUM).unwrap();
+                assert!(ink.0, "missing glyph {ch:?} in {text:?}");
+            }
+        };
+        check_glyphs("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz");
+        check_glyphs("АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ0123456789!?<>_:,.-+/&♥★");
+        check_glyphs("Queue +1, 0, -1");
+        check_glyphs("Scaffold & Span");
+        let mut catalog = Game::default();
+        for event in [Confirm, RotateRight, Confirm] {
+            catalog.input(event);
+        }
+        let mut comparison = Comparison::new();
+        for index in 0..arcade::COUNT {
+            let entry = arcade::entry(index).unwrap();
+            assert!((0..index).all(|earlier| arcade::entry(earlier).unwrap().id != entry.id));
+            assert!(entry.title.chars().count() <= 16, "{}", entry.title);
+            assert!((1..=2).contains(&entry.objective.len()), "{}", entry.title);
+            check_glyphs(entry.title);
+            for line in entry.objective {
+                assert!(line.chars().count() <= 20, "{line}");
+                check_glyphs(line);
+            }
+
+            assert!(catalog.screen == Screen::Menu(index));
+            comparison.verify(&catalog);
+            let mut active = Game::default();
+            active.screen = catalog.screen;
+            let checkpoint = active.save_checkpoint();
+            active.input(Confirm);
+            assert_eq!(active.save_checkpoint(), checkpoint);
+            match entry.id {
+                arcade::CatalogId::Legacy(game) => {
+                    let legacy_screens = [
+                        "reaction", "catch", "snake", "rhythm", "sneak", "delivery", "recipe",
+                    ];
+                    assert_eq!(active.screen_name(), legacy_screens[game as usize]);
+                }
+                arcade::CatalogId::Pack(_) => {
+                    let Screen::Arcade(round) = active.screen else {
+                        panic!("missing round for {}", entry.title);
+                    };
+                    assert_eq!(round.heading(), (entry.title, entry.objective));
+                }
+            }
+            comparison.verify(&active);
+            catalog.input(RotateRight);
+        }
+        assert!(catalog.screen == Screen::Menu(0));
     }
 
     #[test]
@@ -2017,7 +2159,7 @@ mod tests {
     fn partial_games_match_full_frames_at_motion_and_result_transitions() {
         let mut comparison = Comparison::new();
         let mut game = Game::default();
-        for i in 0..GAMES.len() as u8 {
+        for i in 0..=Legacy::Recipe as u8 {
             game.screen = Screen::Menu(i);
             comparison.verify(&game);
             game.input(Confirm);

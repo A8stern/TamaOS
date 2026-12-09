@@ -1,3 +1,4 @@
+use crate::arcade::{self, ActiveRound, CatalogId, Input as ArcadeInput, Legacy};
 use tama_domain::{InputEvent, PetState};
 
 const LEGACY_PETS: u8 = 4;
@@ -15,15 +16,6 @@ pub(crate) const PETS: [&str; 6] = [
     "МИНЬОН",
     "КАРТМАН",
     "БАТТЕРС",
-];
-pub(crate) const GAMES: [&str; 7] = [
-    "РЕАКЦИЯ",
-    "ЛОВИ ЕДУ",
-    "ЗМЕЙКА",
-    "СТУЧИ В РИТМ",
-    "ТИШЕ, МИШКА",
-    "САМОЛЁТИК",
-    "ПОВАР САХУР",
 ];
 const FIRST_GAME: u8 = 1;
 const WIN: u8 = 2;
@@ -46,6 +38,7 @@ pub(crate) enum Screen {
     Actions(u8),
     Care(u8),
     Menu(u8),
+    Arcade(ActiveRound),
     Rooms(u8),
     Guest(u8),
     Reaction {
@@ -176,6 +169,7 @@ impl Game {
             Screen::Actions(_) => "actions",
             Screen::Care(_) => "care",
             Screen::Menu(_) => "games",
+            Screen::Arcade(_) => "arcade",
             Screen::Rooms(_) => "rooms",
             Screen::Guest(_) => "guest",
             Screen::Reaction { .. } => "reaction",
@@ -296,47 +290,14 @@ impl Game {
                 self.select_resident(usize::from(pet));
                 Home
             }
-            (Menu(item), RotateLeft | RotateRight) => Menu(rotate(item, GAMES.len() as u8, event)),
-            (Menu(0), Confirm) => Reaction {
-                clock: 0,
-                signal: 1_150 + self.clock % 1_900,
-            },
-            (Menu(1), Confirm) => Catch {
-                clock: 0,
-                lane: 2,
-                item: 1,
-                score: 0,
-            },
-            (Menu(2), Confirm) => Snake {
-                body: [54, 53, 52, 0, 0, 0, 0, 0],
-                len: 3,
-                direction: 1,
-                queued: 1,
-                food: 57,
-                remaining: 240,
-            },
-            (Menu(3), Confirm) => Rhythm {
-                clock: 0,
-                hit: 0,
-                score: 0,
-            },
-            (Menu(4), Confirm) => Sneak {
-                clock: 0,
-                steps: 0,
-                last_step: u8::MAX,
-            },
-            (Menu(5), Confirm) => Delivery {
-                clock: 0,
-                lane: 2,
-                collisions: 0,
-            },
-            (Menu(_), Confirm) => Recipe {
-                clock: 0,
-                choice: 0,
-                round: 0,
-                score: 0,
-                order: (self.clock % 3) as u8,
-            },
+            (Menu(item), RotateLeft | RotateRight) => {
+                Menu(arcade::move_focus(item, arcade::COUNT, event == RotateLeft))
+            }
+            (Menu(item), Confirm) => self.start_game(item),
+            (Arcade(round), RotateLeft) => self.step_arcade(round, ArcadeInput::Left),
+            (Arcade(round), RotateRight) => self.step_arcade(round, ArcadeInput::Right),
+            (Arcade(round), Confirm) => self.step_arcade(round, ArcadeInput::Confirm),
+            (Arcade(round), Tick(ms)) => self.step_arcade(round, ArcadeInput::Tick(ms.get())),
             (Reaction { clock, signal }, Tick(ms)) => {
                 let clock = clock.saturating_add(ms.get());
                 if clock >= signal + 750 {
@@ -668,6 +629,63 @@ impl Game {
         self.message = 2;
         self.message_ms = REACTION_MS;
         self.hunger_reminder_ms = HUNGER_REMINDER_MS;
+    }
+
+    fn start_game(&self, index: u8) -> Screen {
+        use Screen::*;
+        let Some(entry) = arcade::entry(index) else {
+            return Menu(0);
+        };
+        match entry.id {
+            CatalogId::Legacy(Legacy::Reaction) => Reaction {
+                clock: 0,
+                signal: 1_150 + self.clock % 1_900,
+            },
+            CatalogId::Legacy(Legacy::Catch) => Catch {
+                clock: 0,
+                lane: 2,
+                item: 1,
+                score: 0,
+            },
+            CatalogId::Legacy(Legacy::Snake) => Snake {
+                body: [54, 53, 52, 0, 0, 0, 0, 0],
+                len: 3,
+                direction: 1,
+                queued: 1,
+                food: 57,
+                remaining: 240,
+            },
+            CatalogId::Legacy(Legacy::Rhythm) => Rhythm {
+                clock: 0,
+                hit: 0,
+                score: 0,
+            },
+            CatalogId::Legacy(Legacy::Sneak) => Sneak {
+                clock: 0,
+                steps: 0,
+                last_step: u8::MAX,
+            },
+            CatalogId::Legacy(Legacy::Delivery) => Delivery {
+                clock: 0,
+                lane: 2,
+                collisions: 0,
+            },
+            CatalogId::Legacy(Legacy::Recipe) => Recipe {
+                clock: 0,
+                choice: 0,
+                round: 0,
+                score: 0,
+                order: (self.clock % 3) as u8,
+            },
+            CatalogId::Pack(id) => Arcade(ActiveRound::start(index, id, self.clock)),
+        }
+    }
+
+    fn step_arcade(&mut self, mut round: ActiveRound, input: ArcadeInput) -> Screen {
+        match round.step(input) {
+            Some(outcome) => self.finish(outcome.won, outcome.score),
+            None => Screen::Arcade(round),
+        }
     }
 
     fn finish(&mut self, won: bool, score: u8) -> Screen {
