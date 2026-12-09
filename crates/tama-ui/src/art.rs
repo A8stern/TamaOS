@@ -158,10 +158,10 @@ impl VisualFrame {
                 queued: 0,
                 remaining: 0,
             },
-            Rhythm { clock, score, .. } => Rhythm {
+            Rhythm { clock, hit, score } => Rhythm {
                 clock: clock % 750,
                 score,
-                hit: 0,
+                hit: (hit >> (clock / 750)) & 1,
             },
             Sneak { clock, steps, .. } => Sneak {
                 clock: if clock % 1_300 < 750 { 0 } else { 750 },
@@ -330,16 +330,16 @@ impl VisualFrame {
                 Rhythm {
                     clock: a,
                     score: ascore,
-                    ..
+                    hit: a_spent,
                 },
                 Rhythm {
                     clock: b,
                     score: bscore,
-                    ..
+                    hit: b_spent,
                 },
             ) => {
                 let mut region = area(34, 196, 172, 4);
-                if (a >= 540) != (b >= 540) {
+                if a_spent != b_spent || (a_spent == 0 && (a >= 540) != (b >= 540)) {
                     region = region.cover(area(30, 141, 180, 46));
                 }
                 if ascore != bscore {
@@ -573,19 +573,20 @@ fn render<D: PixelOutput>(frame: &VisualFrame, out: &mut D) -> Result<(), D::Err
             out.fill(x + 7, y + 7, 6, 6, BROWN)?;
             label(out, "< >  ПОВОРОТ", 16, 293, 2, PLUM)
         }
-        Screen::Rhythm { clock, score, .. } => {
+        Screen::Rhythm {
+            clock: phase,
+            hit,
+            score,
+        } => {
             out.fill(15, 79, 210, 176, PLUM)?;
             label(out, "СТУЧИ В РИТМ", 39, 102, 2, PAPER)?;
-            let phase = clock % 750;
-            out.fill(30, 141, 180, 46, if phase >= 540 { MINT } else { DUST })?;
-            label(
-                out,
-                if phase >= 540 { "ЖМИ!" } else { "ЖДИ..." },
-                65,
-                152,
-                3,
-                PLUM,
-            )?;
+            let (prompt, color) = match (hit != 0, phase >= 540) {
+                (true, _) => ("НАЖАТО", DUST),
+                (false, true) => ("ЖМИ!", MINT),
+                (false, false) => ("ЖДИ...", DUST),
+            };
+            out.fill(30, 141, 180, 46, color)?;
+            label(out, prompt, 65, 152, 3, PLUM)?;
             out.fill(34, 196, 172, 4, DUST)?;
             let width = (phase * 172 / 750) as u16;
             if width > 0 {
@@ -2289,6 +2290,33 @@ mod tests {
         assert_eq!(home_pose(&game).emotion, 0);
         comparison.verify(&game);
         assert_eq!(comparison.full.0[bread], hidden[bread]);
+    }
+
+    #[test]
+    fn rhythm_spent_beat_redraws_and_fresh_window_prompts_again() {
+        let mut game = Game::default();
+        game.screen = Screen::Menu(Legacy::Rhythm as u8);
+        game.input(Confirm);
+
+        let mut comparison = Comparison::new();
+        let panel_pixel = 142 * usize::from(WIDTH) + 31;
+        game.input(Tick(ElapsedMillis::new(539)));
+        comparison.verify(&game);
+        let waiting = comparison.full.0.clone();
+
+        game.input(Confirm);
+        comparison.verify(&game);
+        assert!(comparison.full.0 != waiting);
+        game.input(Tick(ElapsedMillis::new(1)));
+        comparison.verify(&game);
+        assert_eq!(comparison.full.0[panel_pixel], DUST);
+
+        game.input(Tick(ElapsedMillis::new(750)));
+        comparison.verify(&game);
+        assert_eq!(comparison.full.0[panel_pixel], MINT);
+        game.input(Confirm);
+        comparison.verify(&game);
+        assert_eq!(comparison.full.0[panel_pixel], DUST);
     }
 
     #[test]
