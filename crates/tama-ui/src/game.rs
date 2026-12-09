@@ -33,6 +33,7 @@ pub(crate) const BATH: usize = 2;
 const KITCHEN: usize = 1;
 pub(crate) const SNAKE_SIDE: u8 = 10;
 const MIN_PLAY_SATIETY: u8 = 20;
+pub(crate) const RESULT_MS: u32 = 3_000;
 const REACTION_MS: u32 = 1_750;
 pub(crate) const CARE_ARRIVAL_MS: u32 = 300;
 const HUNGER_REMINDER_MS: u32 = 30_000;
@@ -90,6 +91,7 @@ pub(crate) enum Screen {
     Result {
         won: bool,
         score: u8,
+        remaining: u32,
     },
 }
 
@@ -607,7 +609,19 @@ impl Game {
                     }
                 }
             }
-            (Result { .. }, Confirm) => Home,
+            (
+                Result {
+                    won,
+                    score,
+                    remaining,
+                },
+                Tick(ms),
+            ) if ms.get() < remaining => Result {
+                won,
+                score,
+                remaining: remaining - ms.get(),
+            },
+            (Result { .. }, Confirm | Tick(_)) => Home,
             (current, _) => current,
         };
         if self.message != 0 || self.screen != Home {
@@ -662,7 +676,11 @@ impl Game {
         } else if score != 0 {
             self.pets[self.pet].reward(5);
         }
-        Screen::Result { won, score }
+        Screen::Result {
+            won,
+            score,
+            remaining: RESULT_MS,
+        }
     }
 
     pub fn snapshot(&self) -> [u8; SAVE_LEN] {
@@ -900,20 +918,67 @@ mod tests {
     }
 
     #[test]
-    fn mini_game_rewards_only_on_completion() {
-        let mut game = Game::default();
-        game.input(RotateRight);
-        assert!(matches!(game.screen, Screen::Actions(0)));
-        game.input(RotateRight);
-        game.input(Confirm);
-        game.input(Confirm);
+    fn mini_game_rewards_once_and_result_is_transient() {
+        let mut game = Game::new_with_resident(5).unwrap();
+        game.room = BATH;
+        game.pets[game.pet].advance(ElapsedMillis::new(898_000));
+        for event in [RotateRight, RotateRight, Confirm, Confirm] {
+            game.input(event);
+        }
         game.input(Tick(ElapsedMillis::new(1_200)));
+        let before = game.save_checkpoint();
+        assert_eq!(game.needs().mood(), 80);
         game.input(Confirm);
+        assert!(matches!(
+            game.screen,
+            Screen::Result {
+                won: true,
+                score: 1,
+                ..
+            }
+        ));
         assert_eq!(game.needs().mood(), 95);
-        assert_eq!(game.stickers, 0);
-        game.input(Confirm);
-        assert_eq!(game.needs().mood(), 95);
-        assert!(game.screen == Screen::Home);
+        assert_ne!(game.save_checkpoint(), before);
+
+        let mut restored = Game::restore(&game.snapshot()).unwrap();
+        assert!(restored.at_home());
+        assert_eq!(restored.save_checkpoint(), game.save_checkpoint());
+
+        game.input(Tick(ElapsedMillis::new(RESULT_MS - 1)));
+        assert_eq!(game.screen_name(), "result");
+        assert_eq!((game.needs().satiety(), game.needs().mood()), (78, 94));
+        game.input(RotateRight);
+        assert_eq!(game.screen_name(), "result");
+        game.input(Tick(ElapsedMillis::new(1)));
+        assert!(game.at_home());
+        assert_eq!((game.active_resident(), game.active_room()), (5, BATH));
+
+        restored.input(Tick(ElapsedMillis::new(RESULT_MS)));
+        assert_eq!(game.snapshot(), restored.snapshot());
+    }
+
+    #[test]
+    fn result_can_be_dismissed_early_with_confirm_or_back() {
+        for dismiss in [Confirm, Back] {
+            let mut game = Game {
+                screen: Screen::Menu(0),
+                ..Game::default()
+            };
+            game.input(Confirm);
+            game.input(Confirm);
+            assert!(matches!(
+                game.screen,
+                Screen::Result {
+                    won: false,
+                    score: 0,
+                    ..
+                }
+            ));
+            let saved = game.snapshot();
+            game.input(dismiss);
+            assert!(game.at_home());
+            assert_eq!(game.snapshot(), saved);
+        }
     }
 
     #[test]
@@ -959,8 +1024,8 @@ mod tests {
         game.input(Confirm);
         game.input(Tick(ElapsedMillis::new(6_400)));
         assert!(matches!(game.screen, Screen::Result { .. }));
-        game.input(Back);
-        assert!(game.screen == Screen::Home);
+        game.input(Tick(ElapsedMillis::new(RESULT_MS)));
+        assert!(game.at_home());
 
         game.screen = Screen::Menu(2);
         game.input(Confirm);
@@ -969,6 +1034,8 @@ mod tests {
         game.input(RotateLeft);
         game.input(Tick(ElapsedMillis::new(u32::MAX)));
         assert!(matches!(game.screen, Screen::Result { score: 1, .. }));
+        game.input(Tick(ElapsedMillis::new(u32::MAX)));
+        assert!(game.at_home());
 
         let mut game = Game {
             screen: Screen::Menu(3),
@@ -985,9 +1052,12 @@ mod tests {
             game.screen,
             Screen::Result {
                 won: true,
-                score: 8
+                score: 8,
+                ..
             }
         ));
+        game.input(Tick(ElapsedMillis::new(RESULT_MS)));
+        assert!(game.at_home());
     }
 
     #[test]
@@ -1136,9 +1206,13 @@ mod tests {
             game.screen,
             Screen::Result {
                 won: true,
-                score: 4
+                score: 4,
+                ..
             }
         ));
+
+        game.input(Tick(ElapsedMillis::new(RESULT_MS)));
+        assert!(game.at_home());
 
         game.screen = Screen::Menu(5);
         game.input(Confirm);
@@ -1154,6 +1228,9 @@ mod tests {
         ));
         game.input(Tick(ElapsedMillis::new(7_200)));
         assert!(matches!(game.screen, Screen::Result { .. }));
+
+        game.input(Tick(ElapsedMillis::new(RESULT_MS)));
+        assert!(game.at_home());
 
         game.screen = Screen::Recipe {
             clock: 0,
@@ -1172,8 +1249,11 @@ mod tests {
             game.screen,
             Screen::Result {
                 won: true,
-                score: 3
+                score: 3,
+                ..
             }
         ));
+        game.input(Tick(ElapsedMillis::new(RESULT_MS)));
+        assert!(game.at_home());
     }
 }

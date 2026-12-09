@@ -186,6 +186,11 @@ impl VisualFrame {
                 order,
                 score: 0,
             },
+            Result { won, score, .. } => Result {
+                won,
+                score,
+                remaining: 0,
+            },
             _ => game.screen,
         };
         frame
@@ -636,23 +641,18 @@ fn render<D: PixelOutput>(frame: &VisualFrame, out: &mut D) -> Result<(), D::Err
             }
             label(out, "ESC  НАЗАД", 16, 291, 2, PLUM)
         }
-        Screen::Result { won, score } => {
-            out.fill(15, 83, 210, 162, if won { MINT } else { PEACH })?;
-            label(out, if won { "УРА!" } else { "ОЙ!" }, 69, 105, 4, PLUM)?;
-            label(
-                out,
-                if won {
-                    "ОНО РАБОТАЕТ"
-                } else {
-                    "ЕЩЁ РАЗ?"
-                },
-                36,
-                163,
-                2,
-                PLUM,
-            )?;
-            number(out, score, 111, 200)?;
-            label(out, "ENTER  ДОМОЙ", 16, 288, 2, PLUM)
+        Screen::Result { won, score, .. } => {
+            let (title, title_x, color) = if won {
+                ("ПОБЕДА", 67, MINT)
+            } else {
+                ("ПОРАЖЕНИЕ", 40, PEACH)
+            };
+            panel(out, 15, 82, 210, 156, color)?;
+            label(out, title, title_x, 105, 3, PLUM)?;
+            label(out, "СЧЁТ", 85, 151, 3, PLUM)?;
+            let digits = 1 + u16::from(score >= 10) + u16::from(score >= 100);
+            let score_x = 120 - (digits * 30 - 5) / 2;
+            number_at_scale(out, score, score_x, 184, 5)
         }
     }
 }
@@ -1576,6 +1576,16 @@ fn meter<D: PixelOutput>(
 }
 
 fn number<D: PixelOutput>(out: &mut D, value: u8, x: u16, y: u16) -> Result<(), D::Error> {
+    number_at_scale(out, value, x, y, 2)
+}
+
+fn number_at_scale<D: PixelOutput>(
+    out: &mut D,
+    value: u8,
+    x: u16,
+    y: u16,
+    scale: u16,
+) -> Result<(), D::Error> {
     let bytes = [
         b'0' + value / 100,
         b'0' + (value / 10) % 10,
@@ -1589,7 +1599,14 @@ fn number<D: PixelOutput>(out: &mut D, value: u8, x: u16, y: u16) -> Result<(), 
         2
     };
     for (i, byte) in bytes[offset..].iter().enumerate() {
-        glyph(out, char::from(*byte), x + i as u16 * 12, y, 2, PLUM)?;
+        glyph(
+            out,
+            char::from(*byte),
+            x + i as u16 * 6 * scale,
+            y,
+            scale,
+            PLUM,
+        )?;
     }
     Ok(())
 }
@@ -1917,6 +1934,32 @@ mod tests {
                 game.pet
             );
             self.previous = Some(frame);
+        }
+    }
+
+    #[test]
+    fn result_frames_stay_static_until_returning_home() {
+        for won in [false, true] {
+            let mut game = Game::default();
+            game.screen = Screen::Menu(0);
+            game.input(Confirm);
+            if won {
+                game.input(Tick(ElapsedMillis::new(1_200)));
+            }
+            game.input(Confirm);
+
+            let mut comparison = Comparison::new();
+            comparison.verify(&game);
+            let shown = VisualFrame::capture(&game);
+            game.input(Tick(ElapsedMillis::new(crate::game::RESULT_MS - 1)));
+            assert_eq!(VisualFrame::capture(&game).damage_since(Some(&shown)), None);
+            comparison.verify(&game);
+            game.input(Tick(ElapsedMillis::new(1)));
+            assert_eq!(
+                VisualFrame::capture(&game).damage_since(Some(&shown)),
+                Some(Region::FULL)
+            );
+            comparison.verify(&game);
         }
     }
 
