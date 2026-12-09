@@ -110,3 +110,112 @@ mod tests {
         assert_eq!((stats.pixels, stats.bytes), (30, 82));
     }
 }
+
+#[cfg(test)]
+mod scene_tests {
+    use super::*;
+    use tama_domain::{ElapsedMillis, InputEvent::*};
+    use tama_ui::{Game, VisualFrame, draw_menu, draw_save_warning};
+
+    fn assert_stripe(
+        region: Region,
+        full: &[u8],
+        mut draw: impl FnMut(&mut Stripe<'_>, Region) -> Result<(), Infallible>,
+    ) {
+        let (x, y, width, height) = region.bounds();
+        let stride = usize::from(WIDTH) * 2;
+        let mut buffer = [0; BUFFER_BYTES];
+        for initial in [0x00, 0xff] {
+            buffer.fill(initial);
+            let bytes = &mut buffer[..pixel_bytes(region)];
+            draw(&mut Stripe { region, bytes }, region).unwrap();
+            let row_bytes = usize::from(width) * 2;
+            for (row, actual) in (y..y + height).zip(bytes.chunks_exact(row_bytes)) {
+                let start = usize::from(row) * stride + usize::from(x) * 2;
+                assert_eq!(actual, &full[start..start + row_bytes]);
+            }
+        }
+    }
+
+    #[test]
+    fn scene_stripes_overwrite_reused_buffers_with_full_and_partial_damage() {
+        let room = Game::default();
+        let mut menu = Game::default();
+        let mut catch = Game::default();
+        for event in [Confirm, RotateRight, Confirm] {
+            menu.input(event);
+            catch.input(event);
+        }
+        for event in [RotateRight, Confirm] {
+            catch.input(event);
+        }
+        for (mut game, screen) in [(room, "home"), (menu, "games"), (catch, "catch")] {
+            assert_eq!(game.screen_name(), screen);
+            let mut last = None;
+            let mut cleared_bytes = 0;
+            let mut updates = 0;
+            for tick in 0..180 {
+                if screen == "games" && tick % 45 == 1 {
+                    game.input(RotateRight);
+                }
+                game.input(Tick(ElapsedMillis::new(33)));
+                let frame = VisualFrame::capture(&game);
+                if let Some(damage) = frame.damage_since(last.as_ref()) {
+                    let mut full = vec![0; pixel_bytes(Region::FULL)];
+                    frame
+                        .draw_region(
+                            &mut Stripe {
+                                region: Region::FULL,
+                                bytes: &mut full,
+                            },
+                            Region::FULL,
+                        )
+                        .unwrap();
+                    for stripe in stripes(damage) {
+                        assert_stripe(stripe, &full, |out, region| frame.draw_region(out, region));
+                        cleared_bytes += pixel_bytes(stripe);
+                    }
+                    updates += 1;
+                    last = Some(frame);
+                }
+            }
+            println!(
+                "{screen}: {updates}/180 updates, {cleared_bytes} clear bytes before, 0 after"
+            );
+        }
+    }
+
+    #[test]
+    fn title_and_save_warning_overwrite_reused_buffers() {
+        let draw_title =
+            |out: &mut Stripe<'_>, _| draw_menu(out, "TAMAOS", 0, &[("PLAY", true)], 0, "");
+        let frame = VisualFrame::capture(&Game::default());
+        let draw_warning = |out: &mut Stripe<'_>, region| {
+            frame.draw_region(out, region)?;
+            draw_save_warning(out)
+        };
+        let mut full = vec![0; pixel_bytes(Region::FULL)];
+        for draw in [
+            &draw_title as &dyn Fn(&mut Stripe<'_>, Region) -> Result<(), Infallible>,
+            &draw_warning,
+        ] {
+            draw(
+                &mut Stripe {
+                    region: Region::FULL,
+                    bytes: &mut full,
+                },
+                Region::FULL,
+            )
+            .unwrap();
+            for region in [
+                Region::FULL,
+                Region::new(0, 181, WIDTH, 26).unwrap(),
+                Region::new(10, 4, 80, 20).unwrap(),
+            ] {
+                for stripe in stripes(region) {
+                    assert_stripe(stripe, &full, draw);
+                }
+            }
+        }
+    }
+}
