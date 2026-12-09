@@ -26,6 +26,8 @@ const KITCHEN: usize = 1;
 pub(crate) const SNAKE_SIDE: u8 = 10;
 const MIN_PLAY_SATIETY: u8 = 20;
 pub(crate) const RESULT_MS: u32 = 3_000;
+pub(crate) const PUFFED_CHEEKS: u8 = 9;
+pub(crate) const HIDE_FOOD: u8 = 10;
 const REACTION_MS: u32 = 1_750;
 pub(crate) const CARE_ARRIVAL_MS: u32 = 300;
 const HUNGER_REMINDER_MS: u32 = 30_000;
@@ -85,6 +87,7 @@ pub(crate) enum Screen {
         won: bool,
         score: u8,
         remaining: u32,
+        first_sticker: bool,
     },
 }
 
@@ -251,9 +254,13 @@ impl Game {
                         self.fed_full = self.fed_full.saturating_add(1);
                         if self.fed_full >= 3 {
                             self.stickers |= FULL;
-                            2
+                            if self.pet == 0 {
+                                HIDE_FOOD
+                            } else {
+                                2
+                            }
                         } else {
-                            9
+                            PUFFED_CHEEKS
                         }
                     } else {
                         self.fed_full = 0;
@@ -575,12 +582,14 @@ impl Game {
                     won,
                     score,
                     remaining,
+                    first_sticker,
                 },
                 Tick(ms),
             ) if ms.get() < remaining => Result {
                 won,
                 score,
                 remaining: remaining - ms.get(),
+                first_sticker,
             },
             (Result { .. }, Confirm | Tick(_)) => Home,
             (current, _) => current,
@@ -609,12 +618,20 @@ impl Game {
         !self.scene_interrupted && self.scene_window()
     }
 
+    pub(crate) fn idle_thought(&self) -> bool {
+        self.pet == 0 && (self.clock / SCENE_INTERVAL_MS).is_multiple_of(3)
+    }
+
     pub(crate) fn room_message(&self) -> u8 {
         if self.message_ms > REACTION_MS {
             0
         } else {
             self.message
         }
+    }
+
+    pub(crate) fn reaction_elapsed(&self) -> u32 {
+        REACTION_MS.saturating_sub(self.message_ms)
     }
 
     fn scene_window(&self) -> bool {
@@ -694,10 +711,13 @@ impl Game {
         } else if score != 0 {
             self.pets[self.pet].reward(5);
         }
+        let first_sticker = self.stickers & FIRST_GAME == 0;
+        self.stickers |= FIRST_GAME;
         Screen::Result {
             won,
             score,
             remaining: RESULT_MS,
+            first_sticker,
         }
     }
 
@@ -936,6 +956,89 @@ mod tests {
     }
 
     #[test]
+    fn sahur_hides_food_only_after_three_consecutive_full_attempts() {
+        let mut game = Game::default();
+        for expected in [1, PUFFED_CHEEKS, PUFFED_CHEEKS] {
+            game.input(OpenCare);
+            game.input(Confirm);
+            assert_eq!(game.message, expected);
+        }
+        game.input(Tick(ElapsedMillis::new(15 * 60_000)));
+        for expected in [1, PUFFED_CHEEKS, PUFFED_CHEEKS, HIDE_FOOD] {
+            game.input(OpenCare);
+            game.input(Confirm);
+            assert_eq!(game.room_message(), expected);
+        }
+        assert_eq!(game.needs().satiety(), 100);
+        game.input(Tick(ElapsedMillis::new(REACTION_MS - 1)));
+        assert_eq!(game.room_message(), HIDE_FOOD);
+        game.input(Tick(ElapsedMillis::new(1)));
+        assert_eq!(game.room_message(), 0);
+
+        assert!(game.select_resident(1));
+        for expected in [1, PUFFED_CHEEKS, PUFFED_CHEEKS, 2] {
+            game.input(OpenCare);
+            game.input(Confirm);
+            assert_eq!(game.room_message(), expected);
+        }
+    }
+
+    #[test]
+    fn first_completed_round_awards_a_sticker_even_on_a_loss() {
+        let mut game = Game {
+            screen: Screen::Menu(0),
+            ..Game::default()
+        };
+        let before = game.save_checkpoint();
+        game.input(Confirm);
+        game.input(Back);
+        assert_eq!(game.save_checkpoint(), before);
+
+        game.screen = Screen::Menu(0);
+        game.input(Confirm);
+        game.input(Confirm);
+        assert!(matches!(
+            game.screen,
+            Screen::Result {
+                won: false,
+                score: 0,
+                first_sticker: true,
+                ..
+            }
+        ));
+        assert_eq!(game.save_checkpoint()[PETS.len() * 3 + 2], FIRST_GAME);
+        game.input(Tick(ElapsedMillis::new(RESULT_MS - 1)));
+        assert!(matches!(
+            game.screen,
+            Screen::Result {
+                first_sticker: true,
+                ..
+            }
+        ));
+        game.input(Tick(ElapsedMillis::new(1)));
+        assert!(game.at_home());
+
+        for mut game in [Game::restore(&game.snapshot()).unwrap(), game] {
+            game.screen = Screen::Menu(0);
+            game.input(Confirm);
+            let Screen::Reaction { signal, .. } = game.screen else {
+                panic!("reaction round did not start");
+            };
+            game.input(Tick(ElapsedMillis::new(signal)));
+            game.input(Confirm);
+            assert!(matches!(
+                game.screen,
+                Screen::Result {
+                    won: true,
+                    first_sticker: false,
+                    ..
+                }
+            ));
+            assert_eq!(game.stickers, FIRST_GAME);
+        }
+    }
+
+    #[test]
     fn mini_game_rewards_once_and_result_is_transient() {
         let mut game = Game::new_with_resident(5).unwrap();
         game.room = BATH;
@@ -952,6 +1055,7 @@ mod tests {
             Screen::Result {
                 won: true,
                 score: 1,
+                first_sticker: true,
                 ..
             }
         ));
@@ -1020,10 +1124,11 @@ mod tests {
         let mut old = [0; 24];
         old[0] = 1;
         old[1] = 100;
+        old[13] = 80;
         old[19..22].copy_from_slice(&[2, 3, FIRST_GAME]);
         let crc = crc16(&old[..22]);
         old[22..].copy_from_slice(&crc.to_le_bytes());
-        let loaded = Game::restore(&old).unwrap();
+        let mut loaded = Game::restore(&old).unwrap();
         assert_eq!(
             (loaded.pet, loaded.room, loaded.stickers),
             (2, 0, FIRST_GAME)
@@ -1031,6 +1136,16 @@ mod tests {
         assert_eq!(loaded.pets[0].satiety(), 100);
         assert_eq!(loaded.pets[0].cleanliness(), 80);
         assert_eq!(loaded.pets[3].snapshot(), PetState::default().snapshot());
+        loaded.screen = Screen::Menu(0);
+        loaded.input(Confirm);
+        loaded.input(Confirm);
+        assert!(matches!(
+            loaded.screen,
+            Screen::Result {
+                first_sticker: false,
+                ..
+            }
+        ));
     }
 
     #[test]
