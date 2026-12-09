@@ -122,6 +122,7 @@ cargo run --locked -p tama-sim -- --smoke-test
 ## Read more
 
 - [Game design and creative direction](docs/game-design.md)
+- [Legacy mini-game design brief](docs/legacy-mini-games.md)
 - [Visual design](docs/design.md)
 - [Project architecture](docs/architecture.md)
 - [ESP32-S3 firmware build](docs/firmware-build.md)
