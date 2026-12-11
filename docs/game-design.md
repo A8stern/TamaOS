@@ -29,6 +29,12 @@ A personal pocket toy with pet care, cozy rooms, short games, and strange discov
 - **Furnishing after MVP.** Players choose from ready-made items. Achievements add a trophy or new item to the furniture catalog, where it becomes available for room placement. Decide exactly how placement works alongside the room editor.
 - **Excluded mechanics.** No absence penalties, daily obligations, long dialogue, or timers that make the player wait for actions or rewards. The approximate interval between ambient antics and the mini-game runtimes set the pace.
 
+### Cooking
+
+- Care always offers a snack worth 20 satiety and access to the stove. Egg, milk, rice, and mushrooms are always available. Choose two different ingredients and confirm when the stove indicator enters the green zone.
+- The serving window opens at 1.4 seconds and closes at 2.4 seconds. Removing a dish early leaves it undercooked. Leaving it past the window burns it. A failed attempt uses up no ingredients.
+- Egg and milk make an omelet, milk and rice make rice porridge, and rice and mushrooms make mushroom rice. Ingredient order is interchangeable. A successful attempt reveals the dish by name and serves it to the resident for up to 50 satiety, capped at 100 total.
+
 ### Short pet reactions
 
 - Show one short reaction at a time in the room. A response to a player action comes first, then a care request, then an ambient scene or blink. Sahur reacts to food immediately when fed. If hunger starts to show during an ambient scene, the care request takes priority.

@@ -3,6 +3,7 @@ use crate::game::{
     delivery_lane, recipe_ingredient, Game, Screen, HIDE_FOOD, PETS, PUFFED_CHEEKS, ROOMS,
     SNAKE_SIDE,
 };
+use tama_domain::{CookingResult, Ingredient, Meal, STOVE_BURNS_MS, STOVE_READY_MS};
 
 mod doorstep;
 use doorstep::{draw_doorstep, draw_envelope, DOORSTEP_ENVELOPE};
@@ -245,6 +246,15 @@ impl VisualFrame {
                 remaining: 0,
                 first_sticker,
             },
+            Stove {
+                first,
+                second,
+                clock,
+            } => Stove {
+                first,
+                second,
+                clock: clock / 20 * 20,
+            },
             _ => game.screen,
         };
         frame
@@ -260,6 +270,14 @@ impl VisualFrame {
             return None;
         }
         match (old.screen, self.screen) {
+            (
+                Stove {
+                    first: old_first,
+                    second: old_second,
+                    ..
+                },
+                Stove { first, second, .. },
+            ) if first == old_first && second == old_second => Some(area(16, 158, 208, 84)),
             (Home | Actions(..), Home | Actions(..)) | (Camera, Camera)
                 if self.room == old.room && self.pet == old.pet =>
             {
@@ -534,7 +552,81 @@ fn render<D: PixelOutput>(frame: &VisualFrame, out: &mut D) -> Result<(), D::Err
             meter(out, "СЫТОСТЬ", frame.needs[0], 106, PEACH)?;
             meter(out, "ЧИСТОТА", frame.needs[1], 155, MINT)?;
             meter(out, "НАСТРОЕНИЕ", frame.needs[2], 204, rgb(235, 170, 166))?;
-            action_row(out, ["КОРМИТЬ", "УМЫТЬ", "НАЗАД"], item)
+            action_row(out, ["ПЕРЕКУС", "УМЫТЬ", "ПЛИТА", "НАЗАД"], item)
+        }
+        Screen::Ingredients { first, choice } => {
+            label(out, "КУХНЯ", 16, 26, 3, PLUM)?;
+            label(
+                out,
+                if first.is_some() {
+                    "ВТОРОЙ ПРОДУКТ"
+                } else {
+                    "ПЕРВЫЙ ПРОДУКТ"
+                },
+                16,
+                64,
+                2,
+                PLUM,
+            )?;
+            for (index, ingredient) in Ingredient::ALL.into_iter().enumerate() {
+                let y = 93 + index as u16 * 42;
+                let tint = if first == Some(ingredient) {
+                    MINT
+                } else if index == usize::from(choice) {
+                    PEACH
+                } else {
+                    PAPER
+                };
+                panel(out, 16, y, 208, 33, tint)?;
+                label(out, ingredient_name(ingredient), 26, y + 9, 2, PLUM)?;
+                if index == usize::from(choice) {
+                    label(out, ">", 200, y + 9, 2, PLUM)?;
+                }
+            }
+            label(out, "< >  ВЫБОР    ENTER", 16, 274, 1, PLUM)?;
+            label(out, "ESC  ДОМОЙ", 16, 296, 1, PLUM)
+        }
+        Screen::Stove {
+            first,
+            second,
+            clock,
+        } => {
+            label(out, "ПЛИТА", 16, 26, 3, PLUM)?;
+            label(out, ingredient_name(first), 16, 80, 2, PLUM)?;
+            label(out, ingredient_name(second), 16, 106, 2, PLUM)?;
+            const GAUGE_WIDTH: u16 = 192;
+            let ready_start = (STOVE_READY_MS * u32::from(GAUGE_WIDTH) / STOVE_BURNS_MS) as u16;
+            let progress = (clock * u32::from(GAUGE_WIDTH) / STOVE_BURNS_MS) as u16;
+            panel(out, 16, 158, 208, 30, PAPER)?;
+            out.fill(24, 167, GAUGE_WIDTH, 12, DUST)?;
+            out.fill(24 + ready_start, 167, GAUGE_WIDTH - ready_start, 12, MINT)?;
+            out.fill(24 + progress, 164, 3, 18, PLUM)?;
+            let prompt = if clock >= STOVE_READY_MS {
+                "ENTER  СНИМАЙ!"
+            } else {
+                "ПОДОЖДИ..."
+            };
+            label(out, prompt, 16, 213, 2, PLUM)?;
+            label(out, "ESC  ДОМОЙ", 16, 296, 1, PLUM)
+        }
+        Screen::Cooked(result) => {
+            let (title, detail) = match result {
+                CookingResult::Meal(meal) => (
+                    match meal {
+                        Meal::Omelet => "ОМЛЕТ",
+                        Meal::RicePorridge => "РИСОВАЯ КАША",
+                        Meal::MushroomRice => "РИС С ГРИБАМИ",
+                    },
+                    "ПИТОМЕЦ ПОЕЛ",
+                ),
+                CookingResult::TooSoon => ("СЫРОЕ БЛЮДО", "СНЯЛИ СЛИШКОМ РАНО"),
+                CookingResult::Burnt => ("ПОДГОРЕЛО", "СНЯЛИ СЛИШКОМ ПОЗДНО"),
+                CookingResult::UnknownRecipe => ("НЕ УДАЛОСЬ", "ПОПРОБУЙ ДРУГУЮ ПАРУ"),
+            };
+            label(out, title, 16, 92, 2, PLUM)?;
+            label(out, detail, 16, 129, 1, PLUM)?;
+            button(out, "ГОТОВИТЬ ЕЩЁ", 16, 220, 208, true)?;
+            label(out, "ESC  ДОМОЙ", 16, 296, 1, PLUM)
         }
         Screen::Guest(guest) => {
             bedroom(out)?;
@@ -1226,6 +1318,15 @@ fn bathroom<D: PixelOutput>(out: &mut D) -> Result<(), D::Error> {
             (143, 260, 75, 2, CREAM),
         ],
     )
+}
+
+fn ingredient_name(ingredient: Ingredient) -> &'static str {
+    match ingredient {
+        Ingredient::Egg => "ЯЙЦО",
+        Ingredient::Milk => "МОЛОКО",
+        Ingredient::Rice => "РИС",
+        Ingredient::Mushroom => "ГРИБЫ",
+    }
 }
 
 fn action_row<D: PixelOutput, const N: usize>(
@@ -2516,6 +2617,43 @@ mod tests {
             }
             game.input(Back);
         }
+    }
+
+    #[test]
+    fn partial_stove_frames_match_full_frames() {
+        let mut game = Game::default();
+        let mut comparison = Comparison::new();
+        for event in [
+            OpenCare,
+            RotateRight,
+            RotateRight,
+            Confirm,
+            Confirm,
+            RotateRight,
+            Confirm,
+            Tick(ElapsedMillis::new(1_399)),
+            Tick(ElapsedMillis::new(1)),
+            Tick(ElapsedMillis::new(979)),
+            Confirm,
+        ] {
+            game.input(event);
+            comparison.verify(&game);
+        }
+        // A batch of inputs can replace a stove frame without presenting the intervening menus.
+        game.screen = Screen::Stove {
+            first: Ingredient::Egg,
+            second: Ingredient::Milk,
+            clock: 60,
+        };
+        comparison.verify(&game);
+        game.screen = Screen::Stove {
+            first: Ingredient::Rice,
+            second: Ingredient::Mushroom,
+            clock: 60,
+        };
+        comparison.verify(&game);
+        game.input(Tick(ElapsedMillis::new(STOVE_BURNS_MS)));
+        comparison.verify(&game);
     }
 
     #[derive(Default)]
