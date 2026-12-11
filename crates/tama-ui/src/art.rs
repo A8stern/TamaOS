@@ -8,7 +8,7 @@ use tama_domain::{CookingResult, Growth, Ingredient, Meal, STOVE_BURNS_MS, STOVE
 mod doorstep;
 use doorstep::{draw_doorstep, draw_envelope, DOORSTEP_ENVELOPE};
 
-use crate::furniture::{self, Axis, Editor, Layout, COLUMNS, ITEMS, ROWS};
+use crate::furniture::{self, Activity, Axis, Editor, Layout, COLUMNS, ITEMS, LAMP, POUF, ROWS};
 
 pub const WIDTH: u16 = 240;
 pub const HEIGHT: u16 = 320;
@@ -95,6 +95,7 @@ impl<D: PixelOutput> PixelOutput for Clip<'_, D> {
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 struct HomePose {
+    furniture_activity: Option<Activity>,
     motion: u8,
     ambient: u8,
     blink: bool,
@@ -289,7 +290,14 @@ impl VisualFrame {
                     && self.furniture == old.furniture
                     && self.garden == old.garden =>
             {
+                let active = self.pose.furniture_activity.is_some();
+                if active != old.pose.furniture_activity.is_some() {
+                    return Some(Region::FULL);
+                }
                 let pose = (self.pose != old.pose).then(|| {
+                    if active {
+                        return area(0, 170, WIDTH, 110);
+                    }
                     let before = HomePose {
                         blink: self.pose.blink,
                         ..old.pose
@@ -897,6 +905,13 @@ fn render<D: PixelOutput>(frame: &VisualFrame, out: &mut D) -> Result<(), D::Err
 const THOUGHT_POSE: u8 = 9;
 
 fn home_pose(game: &Game) -> HomePose {
+    if let Some(activity) = game.furniture_activity() {
+        return HomePose {
+            furniture_activity: Some(activity),
+            hat: game.hat(),
+            ..HomePose::default()
+        };
+    }
     let idle = (game.at_home() || game.in_camera()) && game.message == 0;
     let emotion = game.room_message();
     let ambient = if idle && game.scene_event() {
@@ -919,6 +934,7 @@ fn home_pose(game: &Game) -> HomePose {
         0
     };
     HomePose {
+        furniture_activity: None,
         motion,
         ambient,
         blink: idle && game.clock % 4_600 >= 4_480,
@@ -941,7 +957,11 @@ fn home<D: PixelOutput>(frame: &VisualFrame, out: &mut D) -> Result<(), D::Error
     } else {
         room_background(out, frame.room)?;
     }
+    if let Some(activity) = frame.pose.furniture_activity {
+        return furniture_activity(out, frame.pet, frame.pose.hat, frame.furniture, activity);
+    }
     let HomePose {
+        furniture_activity: _,
         motion,
         ambient,
         blink,
@@ -1016,6 +1036,101 @@ fn home<D: PixelOutput>(frame: &VisualFrame, out: &mut D) -> Result<(), D::Error
         draw_envelope(out)?;
     }
     Ok(())
+}
+
+fn furniture_activity<D: PixelOutput>(
+    out: &mut D,
+    resident: usize,
+    hat: bool,
+    layout: Layout,
+    Activity { item, cell, phase }: Activity,
+) -> Result<(), D::Error> {
+    let (x, y) = furniture_cell(cell);
+    let center = x + CELL_W / 2;
+    let lit = item == LAMP && phase >= 2;
+    if lit {
+        let light = rgb(255, 228, 149);
+        paint(
+            out,
+            &[
+                (x + 5, y + 6, 34, 3, light),
+                (x + 2, y + 12, 40, 4, light),
+                (x + 6, y + 25, 32, 6, light),
+            ],
+        )?;
+    }
+    draw_layout(out, layout)?;
+    let (mut center, mut feet) = if item == POUF {
+        (center, y + 15)
+    } else {
+        let beside = if center < WIDTH / 2 {
+            center + 24
+        } else {
+            center - 24
+        };
+        (beside, y + 30)
+    };
+    if phase == 0 {
+        center = (center + WIDTH / 2) / 2;
+        feet = (feet + 246) / 2;
+    }
+    pet(
+        &mut FurnitureResident { out, center, feet },
+        resident,
+        phase % 4,
+        item == POUF && phase != 0,
+        u8::from(lit || (item != POUF && item != LAMP && phase != 0)),
+    )?;
+    if hat {
+        out.fill(center - 9, feet - 32, 18, 4, PLUM)?;
+        out.fill(center - 6, feet - 37, 12, 5, MINT)?;
+    }
+    if phase == 0 {
+        return Ok(());
+    }
+    match item {
+        POUF => {
+            let drift = u16::from(phase % 3) * 2;
+            paint(
+                out,
+                &[
+                    (x + 30, y - 10 - drift, 7, 3, CREAM),
+                    (x + 34, y - 15 - drift, 8, 3, CREAM),
+                ],
+            )
+        }
+        LAMP => Ok(()),
+        _ => {
+            let wipe = 7 + u16::from(phase % 3) * 8;
+            paint(
+                out,
+                &[
+                    (x + wipe, y + 13, 9, 5, MINT),
+                    (x + wipe + 2, y + 11, 5, 2, PAPER),
+                ],
+            )
+        }
+    }
+}
+
+struct FurnitureResident<'a, D> {
+    out: &'a mut D,
+    center: u16,
+    feet: u16,
+}
+
+impl<D: PixelOutput> PixelOutput for FurnitureResident<'_, D> {
+    type Error = D::Error;
+
+    fn fill(&mut self, x: u16, y: u16, w: u16, h: u16, color: u16) -> Result<(), Self::Error> {
+        self.out.fill(
+            self.center + x / 2 - 56,
+            self.feet + y / 2 - 87,
+            w.div_ceil(2),
+            h.div_ceil(2),
+            color,
+        )
+    }
 }
 
 const CELL_W: u16 = 44;
@@ -2782,6 +2897,67 @@ mod tests {
         assert_eq!(before.garden, [Growth::Watered, Growth::Empty]);
         assert_eq!(after.garden, [Growth::Sprout, Growth::Empty]);
         assert_eq!(after.damage_since(Some(&before)), Some(Region::FULL));
+    }
+
+    #[test]
+    fn camera_keeps_the_legacy_hat_visible_during_a_furniture_activity() {
+        let mut frame = VisualFrame::capture(&Game::default());
+        frame.screen = Screen::Camera;
+        frame.furniture = [1, 0, 0];
+        frame.pose.furniture_activity = Some(Activity {
+            item: POUF,
+            cell: 1,
+            phase: 2,
+        });
+        let (x, y) = furniture_cell(1);
+        let spot = usize::from(y + 15 - 36) * usize::from(WIDTH) + usize::from(x + CELL_W / 2);
+        let mut pixels = Image(vec![0; usize::from(WIDTH) * usize::from(HEIGHT)]);
+        frame.draw_region(&mut pixels, Region::FULL).unwrap();
+        assert_ne!(pixels.0[spot], MINT);
+        frame.pose.hat = true;
+        frame.draw_region(&mut pixels, Region::FULL).unwrap();
+        assert_eq!(pixels.0[spot], MINT);
+    }
+
+    #[test]
+    fn furniture_poses_fit_every_cell_and_match_incremental_drawing() {
+        let normal = VisualFrame::capture(&Game::default());
+        let mut incremental = Image(vec![0; usize::from(WIDTH) * usize::from(HEIGHT)]);
+        let mut full = Image(vec![0; usize::from(WIDTH) * usize::from(HEIGHT)]);
+        for pet in 0..PETS.len() {
+            for item in 0..ITEMS.len() {
+                for cell in 1..=COLUMNS * ROWS {
+                    let mut before = normal;
+                    before.pet = pet;
+                    before.furniture[item] = cell;
+                    before.draw_region(&mut incremental, Region::FULL).unwrap();
+                    for phase in 0..6 {
+                        let after = VisualFrame {
+                            pose: HomePose {
+                                furniture_activity: Some(Activity { item, cell, phase }),
+                                hat: pet < 4,
+                                ..HomePose::default()
+                            },
+                            ..before
+                        };
+                        let damaged = after.damage_since(Some(&before)).unwrap();
+                        after.draw_region(&mut incremental, damaged).unwrap();
+                        after.draw_region(&mut full, Region::FULL).unwrap();
+                        assert!(
+                            incremental.0 == full.0,
+                            "resident {pet}, item {item}, cell {cell}, phase {phase}"
+                        );
+                        before = after;
+                    }
+                    let clean = VisualFrame {
+                        screen: Screen::Camera,
+                        ..before
+                    };
+                    clean.draw_region(&mut full, Region::FULL).unwrap();
+                    assert!(incremental.0 == full.0);
+                }
+            }
+        }
     }
 
     #[test]

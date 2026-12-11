@@ -1,6 +1,8 @@
 use tama_domain::InputEvent;
 
 pub(crate) const ITEMS: [&str; 3] = ["ПУФ", "ТОРШЕР", "СТОЛИК"];
+pub(crate) const POUF: usize = 0;
+pub(crate) const LAMP: usize = 1;
 pub(crate) const COLUMNS: u8 = 5;
 pub(crate) const ROWS: u8 = 2;
 const CELL_COUNT: u8 = COLUMNS * ROWS;
@@ -59,4 +61,24 @@ pub(crate) enum Editor {
     Catalog(u8),
     Options { item: u8, cell: u8, option: u8 },
     Moving { item: u8, cell: u8, axis: Axis },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Activity {
+    pub item: usize,
+    pub cell: u8,
+    pub phase: u8,
+}
+
+pub(crate) fn activity(layout: Layout, turn: u32, phase: u8) -> Option<Activity> {
+    let mut placed = layout
+        .into_iter()
+        .enumerate()
+        .filter(|&(_, cell)| cell != 0);
+    let count = placed.clone().count() as u32;
+    if count == 0 {
+        return None;
+    }
+    let (item, cell) = placed.nth((turn % count) as usize)?;
+    Some(Activity { item, cell, phase })
 }

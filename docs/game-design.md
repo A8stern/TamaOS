@@ -47,6 +47,8 @@ Open Furniture from the room actions and select a pouf, floor lamp, or side tabl
 
 Each indoor room has its own five-column, two-row floor grid shared by its residents. Each item occupies one cell and each room can hold one of each item. An occupied cell is marked in the editor and cannot be confirmed. Confirmed furniture stays in its room when you change residents or reopen a save.
 
+During a quiet room scene a resident can nap on a placed pouf, turn on a floor lamp, or wipe a side table. Each scene uses the item's current floor cell. Residents cycle through the items present in that room. Care reactions and player input interrupt the activity.
+
 ### Ornamental garden
 
 - Open the garden through Rooms, then select Garden in the room controls. Choose the flower or tree plot. Confirm once to plant and again to water. One watering starts the full growth cycle.

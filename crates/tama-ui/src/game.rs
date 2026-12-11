@@ -1,6 +1,6 @@
 use crate::arcade::{self, ActiveRound, CatalogId, Input as ArcadeInput, Legacy};
 use crate::doorstep::Doorstep;
-use crate::furniture::{self, Axis, Editor, Layout, ITEMS};
+use crate::furniture::{self, Activity, Axis, Editor, Layout, ITEMS};
 use tama_domain::{
     cook, CookingResult, ElapsedMillis, Garden, Ingredient, InputEvent, PetState, Plant,
     STOVE_BURNS_MS,
@@ -930,6 +930,19 @@ impl Game {
         !self.scene_interrupted && self.scene_window()
     }
 
+    pub(crate) fn furniture_activity(&self) -> Option<Activity> {
+        if self.room == GARDEN
+            || self.message != 0
+            || !matches!(self.screen, Screen::Home | Screen::Camera)
+            || !self.scene_event()
+        {
+            return None;
+        }
+        let turn = self.clock / SCENE_INTERVAL_MS - 1;
+        let phase = (self.clock % SCENE_INTERVAL_MS / 400) as u8;
+        furniture::activity(self.furniture(), turn, phase)
+    }
+
     pub(crate) fn idle_thought(&self) -> bool {
         self.pet == 0 && (self.clock / SCENE_INTERVAL_MS).is_multiple_of(3)
     }
@@ -1252,6 +1265,145 @@ mod tests {
         for &event in events {
             game.input(event);
         }
+    }
+
+    #[test]
+    fn furniture_activities_follow_moved_items_and_skip_removed_ones() {
+        let mut game = Game::default();
+        game.furniture[0] = [1, 5, 0];
+        let saved = game.snapshot();
+        game.input(Tick(ElapsedMillis::new(SCENE_INTERVAL_MS + 800)));
+        assert_eq!(
+            game.furniture_activity(),
+            Some(Activity {
+                item: furniture::POUF,
+                cell: 1,
+                phase: 2
+            })
+        );
+        assert_eq!(
+            game.snapshot()[FURNITURE_START..GARDEN_START],
+            saved[FURNITURE_START..GARDEN_START]
+        );
+
+        game.input(Confirm);
+        assert!(game.furniture_activity().is_none());
+        inputs(
+            &mut game,
+            &[
+                RotateRight,
+                RotateRight,
+                RotateRight,
+                Confirm,
+                Confirm,
+                Confirm,
+                RotateRight,
+                RotateRight,
+                Confirm,
+                RotateRight,
+                Confirm,
+            ],
+        );
+        assert_eq!(game.furniture(), [3, 5, 0]);
+        assert!(game.furniture_activity().is_none());
+
+        game.input(Tick(ElapsedMillis::new(SCENE_INTERVAL_MS - 800)));
+        assert_eq!(
+            game.furniture_activity(),
+            Some(Activity {
+                item: furniture::LAMP,
+                cell: 5,
+                phase: 0
+            })
+        );
+        game.input(Tick(ElapsedMillis::new(SCENE_INTERVAL_MS)));
+        assert_eq!(
+            game.furniture_activity(),
+            Some(Activity {
+                item: furniture::POUF,
+                cell: 3,
+                phase: 0
+            })
+        );
+        inputs(
+            &mut game,
+            &[
+                Confirm,
+                RotateRight,
+                RotateRight,
+                RotateRight,
+                Confirm,
+                Confirm,
+                RotateLeft,
+                Confirm,
+            ],
+        );
+        assert_eq!(game.furniture(), [0, 5, 0]);
+        game.input(Tick(ElapsedMillis::new(SCENE_INTERVAL_MS)));
+        assert_eq!(
+            game.furniture_activity(),
+            Some(Activity {
+                item: furniture::LAMP,
+                cell: 5,
+                phase: 0
+            })
+        );
+        inputs(
+            &mut game,
+            &[
+                Confirm,
+                RotateRight,
+                RotateRight,
+                RotateRight,
+                Confirm,
+                RotateRight,
+                Confirm,
+                RotateLeft,
+                Confirm,
+            ],
+        );
+        game.input(Tick(ElapsedMillis::new(SCENE_INTERVAL_MS)));
+        assert!(game.furniture_activity().is_none());
+        assert!(game.scene_event());
+    }
+
+    #[test]
+    fn garden_idle_window_does_not_use_indoor_furniture() {
+        let mut game = Game::default();
+        game.furniture[0] = [1, 0, 0];
+        inputs(&mut game, &[OpenRooms, RotateLeft, Confirm]);
+        assert_eq!(game.active_room(), GARDEN);
+        game.input(Tick(ElapsedMillis::new(SCENE_INTERVAL_MS)));
+        assert!(game.scene_event());
+        assert!(game.furniture_activity().is_none());
+    }
+
+    #[test]
+    fn camera_keeps_furniture_activity_live_and_hunger_interrupts_it() {
+        let mut game = Game::default();
+        game.furniture[0] = [0, 0, 9];
+        inputs(
+            &mut game,
+            &[Confirm, RotateRight, RotateRight, Confirm, Confirm],
+        );
+        assert!(game.in_camera());
+        game.input(Tick(ElapsedMillis::new(SCENE_INTERVAL_MS + 400)));
+        assert_eq!(
+            game.furniture_activity(),
+            Some(Activity {
+                item: 2,
+                cell: 9,
+                phase: 1
+            })
+        );
+
+        game.pets[0] = PetState::from_snapshot([20, 80, 80, 0, 0, 0, 0]).unwrap();
+        game.input(Tick(ElapsedMillis::new(1)));
+        assert_eq!(game.room_message(), 2);
+        assert!(game.furniture_activity().is_none());
+        game.input(Back);
+        assert!(game.at_home());
+        assert!(game.furniture_activity().is_none());
     }
 
     #[test]

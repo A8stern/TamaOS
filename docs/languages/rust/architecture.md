@@ -92,3 +92,13 @@ plot values. The UI owns input, scene rendering and the plot stages in
 the save checkpoint. The game snapshot codec uses the existing garden
 reservation. Verify exact growth boundaries, checkpoint writes, restart,
 legacy saves and full/partial rendering including camera mode.
+
+### Autonomous furniture use clearance
+
+`aligned` via `$tamaos-architecture` and `$tamaos-rust-architect` against
+the furniture placement, short reaction and render invalidation clearances
+above. The portable UI derives a transient scene from the current room
+layout and existing elapsed-time window. Activities use no saved state.
+Care reactions and navigation retain priority. The camera captures the
+same visible furniture and resident activity. Verify deterministic item
+selection, moved and removed objects, interruption and dirty/full rendering.
