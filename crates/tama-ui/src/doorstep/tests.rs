@@ -141,7 +141,17 @@ fn care_game_and_save_warning_can_take_priority_without_consuming_the_offer() {
     bedroom(&mut game);
     game.set_save_warning(true);
     assert!(!game.show_door_envelope());
-    open_door(&mut game);
+    input(
+        &mut game,
+        &[
+            Confirm,
+            RotateRight,
+            RotateRight,
+            RotateRight,
+            RotateRight,
+            Confirm,
+        ],
+    );
     assert_eq!(game.screen_name(), "rooms");
     game.input(Back);
     game.set_save_warning(false);

@@ -1,0 +1,441 @@
+{
+  "scenarios": [
+    {
+      "name": "Invite a guest and dismiss it without switching residents",
+      "steps": [
+        {
+          "op": "press",
+          "key": "confirm"
+        },
+        {
+          "op": "press",
+          "key": "left"
+        },
+        {
+          "op": "press",
+          "key": "confirm"
+        },
+        {
+          "op": "expect",
+          "state": {
+            "screen": "invite",
+            "resident": 0
+          }
+        },
+        {
+          "op": "press",
+          "key": "right"
+        },
+        {
+          "op": "press",
+          "key": "confirm"
+        },
+        {
+          "op": "expect",
+          "state": {
+            "screen": "visitor",
+            "resident": 0
+          }
+        },
+        {
+          "op": "press",
+          "key": "back"
+        },
+        {
+          "op": "expect",
+          "state": {
+            "screen": "home",
+            "resident": 0
+          }
+        }
+      ]
+    },
+    {
+      "name": "A spontaneous guest waits for the menu to close and leaves after eight seconds",
+      "steps": [
+        {
+          "op": "press",
+          "key": "rooms"
+        },
+        {
+          "op": "tick",
+          "ms": 602400
+        },
+        {
+          "op": "expect",
+          "state": {
+            "screen": "rooms"
+          }
+        },
+        {
+          "op": "press",
+          "key": "back"
+        },
+        {
+          "op": "tick",
+          "ms": 1
+        },
+        {
+          "op": "expect",
+          "state": {
+            "screen": "visitor",
+            "resident": 0
+          }
+        },
+        {
+          "op": "tick",
+          "ms": 8000
+        },
+        {
+          "op": "expect",
+          "state": {
+            "screen": "home",
+            "resident": 0
+          }
+        }
+      ]
+    },
+    {
+      "name": "A due guest waits until the live camera closes",
+      "steps": [
+        {
+          "op": "press",
+          "key": "confirm"
+        },
+        {
+          "op": "press",
+          "key": "right"
+        },
+        {
+          "op": "press",
+          "key": "right"
+        },
+        {
+          "op": "press",
+          "key": "confirm"
+        },
+        {
+          "op": "expect",
+          "state": {
+            "screen": "photo menu",
+            "resident": 0
+          }
+        },
+        {
+          "op": "press",
+          "key": "confirm"
+        },
+        {
+          "op": "expect",
+          "state": {
+            "screen": "camera",
+            "resident": 0
+          }
+        },
+        {
+          "op": "tick",
+          "ms": 602400
+        },
+        {
+          "op": "expect",
+          "state": {
+            "screen": "camera",
+            "resident": 0
+          }
+        },
+        {
+          "op": "press",
+          "key": "back"
+        },
+        {
+          "op": "expect",
+          "state": {
+            "screen": "home",
+            "resident": 0
+          }
+        },
+        {
+          "op": "tick",
+          "ms": 1
+        },
+        {
+          "op": "expect",
+          "state": {
+            "screen": "visitor",
+            "resident": 0
+          }
+        },
+        {
+          "op": "press",
+          "key": "back"
+        },
+        {
+          "op": "expect",
+          "state": {
+            "screen": "home",
+            "resident": 0
+          }
+        }
+      ]
+    },
+    {
+      "name": "A due guest waits until the stove closes",
+      "steps": [
+        {
+          "op": "press",
+          "key": "care"
+        },
+        {
+          "op": "tick",
+          "ms": 602400
+        },
+        {
+          "op": "press",
+          "key": "right"
+        },
+        {
+          "op": "press",
+          "key": "right"
+        },
+        {
+          "op": "press",
+          "key": "confirm"
+        },
+        {
+          "op": "expect",
+          "state": {
+            "screen": "ingredients",
+            "resident": 0
+          }
+        },
+        {
+          "op": "press",
+          "key": "confirm"
+        },
+        {
+          "op": "press",
+          "key": "right"
+        },
+        {
+          "op": "press",
+          "key": "confirm"
+        },
+        {
+          "op": "expect",
+          "state": {
+            "screen": "stove",
+            "resident": 0
+          }
+        },
+        {
+          "op": "tick",
+          "ms": 1
+        },
+        {
+          "op": "expect",
+          "state": {
+            "screen": "stove",
+            "resident": 0
+          }
+        },
+        {
+          "op": "press",
+          "key": "back"
+        },
+        {
+          "op": "expect",
+          "state": {
+            "screen": "home",
+            "resident": 0
+          }
+        },
+        {
+          "op": "tick",
+          "ms": 1
+        },
+        {
+          "op": "expect",
+          "state": {
+            "screen": "visitor",
+            "resident": 0
+          }
+        },
+        {
+          "op": "press",
+          "key": "back"
+        },
+        {
+          "op": "expect",
+          "state": {
+            "screen": "home",
+            "resident": 0
+          }
+        }
+      ]
+    },
+    {
+      "name": "A due guest waits until the furniture menu closes",
+      "steps": [
+        {
+          "op": "press",
+          "key": "confirm"
+        },
+        {
+          "op": "press",
+          "key": "right"
+        },
+        {
+          "op": "press",
+          "key": "right"
+        },
+        {
+          "op": "press",
+          "key": "right"
+        },
+        {
+          "op": "press",
+          "key": "confirm"
+        },
+        {
+          "op": "expect",
+          "state": {
+            "screen": "furniture",
+            "resident": 0
+          }
+        },
+        {
+          "op": "tick",
+          "ms": 602400
+        },
+        {
+          "op": "expect",
+          "state": {
+            "screen": "furniture",
+            "resident": 0
+          }
+        },
+        {
+          "op": "press",
+          "key": "back"
+        },
+        {
+          "op": "expect",
+          "state": {
+            "screen": "home",
+            "resident": 0
+          }
+        },
+        {
+          "op": "tick",
+          "ms": 1
+        },
+        {
+          "op": "expect",
+          "state": {
+            "screen": "visitor",
+            "resident": 0
+          }
+        },
+        {
+          "op": "press",
+          "key": "back"
+        },
+        {
+          "op": "expect",
+          "state": {
+            "screen": "home",
+            "resident": 0
+          }
+        }
+      ]
+    },
+    {
+      "name": "A due guest waits until the garden action closes",
+      "steps": [
+        {
+          "op": "press",
+          "key": "rooms"
+        },
+        {
+          "op": "press",
+          "key": "left"
+        },
+        {
+          "op": "press",
+          "key": "confirm"
+        },
+        {
+          "op": "press",
+          "key": "confirm"
+        },
+        {
+          "op": "press",
+          "key": "right"
+        },
+        {
+          "op": "press",
+          "key": "right"
+        },
+        {
+          "op": "press",
+          "key": "right"
+        },
+        {
+          "op": "press",
+          "key": "confirm"
+        },
+        {
+          "op": "expect",
+          "state": {
+            "screen": "garden",
+            "resident": 0
+          }
+        },
+        {
+          "op": "tick",
+          "ms": 602400
+        },
+        {
+          "op": "expect",
+          "state": {
+            "screen": "garden",
+            "resident": 0
+          }
+        },
+        {
+          "op": "press",
+          "key": "back"
+        },
+        {
+          "op": "expect",
+          "state": {
+            "screen": "home",
+            "resident": 0
+          }
+        },
+        {
+          "op": "tick",
+          "ms": 1
+        },
+        {
+          "op": "expect",
+          "state": {
+            "screen": "visitor",
+            "resident": 0
+          }
+        },
+        {
+          "op": "press",
+          "key": "back"
+        },
+        {
+          "op": "expect",
+          "state": {
+            "screen": "home",
+            "resident": 0
+          }
+        }
+      ]
+    }
+  ]
+}

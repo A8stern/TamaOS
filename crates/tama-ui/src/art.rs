@@ -145,6 +145,20 @@ impl VisualFrame {
             garden: [Growth::Empty; 2],
         };
         frame.screen = match game.screen {
+            Visitor { guest, .. } => {
+                frame.pet = game.pet;
+                frame.room = game.room;
+                frame.pose = home_pose(game);
+                if frame.room == GARDEN {
+                    frame.garden = game.garden.growth();
+                } else {
+                    frame.furniture = game.furniture();
+                }
+                Visitor {
+                    guest,
+                    remaining: 0,
+                }
+            }
             Home | Camera | Actions(..) | Garden(_) => {
                 frame.pet = game.pet;
                 frame.room = game.room;
@@ -530,6 +544,7 @@ fn render<D: PixelOutput>(frame: &VisualFrame, out: &mut D) -> Result<(), D::Err
             | Screen::Actions(..)
             | Screen::Guest(_)
             | Screen::Doorstep { .. }
+            | Screen::Visitor { .. }
             | Screen::Furniture(_)
             | Screen::Garden(_)
     ) {
@@ -557,13 +572,17 @@ fn render<D: PixelOutput>(frame: &VisualFrame, out: &mut D) -> Result<(), D::Err
             if door {
                 action_row(
                     out,
-                    ["УХОД", "ИГРЫ", "ФОТО", "МЕБ.", "КОМН.", "ДВЕРЬ"],
+                    ["УХОД", "ИГРЫ", "ФОТО", "МЕБ.", "КОМН.", "ГОСТИ", "ДВЕРЬ"],
                     item,
                 )
             } else if frame.room == GARDEN {
-                action_row(out, ["УХОД", "ИГРЫ", "ФОТО", "САД", "КОМН."], item)
+                action_row(out, ["УХОД", "ИГРЫ", "ФОТО", "САД", "КОМН.", "ГОСТИ"], item)
             } else {
-                action_row(out, ["УХОД", "ИГРЫ", "ФОТО", "МЕБЕЛЬ", "КОМН."], item)
+                action_row(
+                    out,
+                    ["УХОД", "ИГРЫ", "ФОТО", "МЕБ.", "КОМН.", "ГОСТИ"],
+                    item,
+                )
             }
         }
         Screen::Garden(item) => {
@@ -665,6 +684,18 @@ fn render<D: PixelOutput>(frame: &VisualFrame, out: &mut D) -> Result<(), D::Err
             label(out, detail, 16, 129, 1, PLUM)?;
             button(out, "ГОТОВИТЬ ЕЩЁ", 16, 220, 208, true)?;
             label(out, "ESC  ДОМОЙ", 16, 296, 1, PLUM)
+        }
+        Screen::Invite(guest) => {
+            label(out, "ПРИГЛАСИТЬ", 16, 40, 2, PLUM)?;
+            label(out, "ГОСТЬ", 16, 80, 2, PLUM)?;
+            number(out, guest + 1, 150, 80)?;
+            button(out, "ВЫБРАТЬ", 45, 274, 150, true)
+        }
+        Screen::Visitor { guest, .. } => {
+            home(frame, out)?;
+            out.fill(178, 139, 34, 64, PLUM)?;
+            label(out, "ГОСТЬ", 16, 24, 2, PLUM)?;
+            number(out, guest + 1, 150, 24)
         }
         Screen::Guest(guest) => {
             bedroom(out)?;
@@ -1686,7 +1717,8 @@ fn action_row<D: PixelOutput, const N: usize>(
                 CREAM
             },
         )?;
-        let offset = (width - title.chars().count() as u16 * 6) / 2;
+        let text_width = (title.chars().count() as u16 * 6).saturating_sub(1);
+        let offset = width.saturating_sub(text_width) / 2;
         label(out, title, x + offset, 291, 1, PLUM)?;
     }
     Ok(())
@@ -2816,7 +2848,14 @@ mod tests {
         let mut game = Game::default();
         let mut comparison = Comparison::new();
         for event in [
-            OpenRooms, RotateLeft, Confirm, Confirm, RotateLeft, RotateLeft, Confirm,
+            OpenRooms,
+            RotateLeft,
+            Confirm,
+            Confirm,
+            RotateRight,
+            RotateRight,
+            RotateRight,
+            Confirm,
         ] {
             game.input(event);
             comparison.verify(&game);
@@ -2871,8 +2910,9 @@ mod tests {
             RotateLeft,
             Confirm,
             Confirm,
-            RotateLeft,
-            RotateLeft,
+            RotateRight,
+            RotateRight,
+            RotateRight,
             Confirm,
             Confirm,
             Confirm,

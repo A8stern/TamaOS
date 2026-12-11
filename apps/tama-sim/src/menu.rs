@@ -395,7 +395,15 @@ mod tests {
             let menu = Menu::new(path, true);
             let mut session = menu.resume_on_boot(now).unwrap();
             for event in [
-                OpenRooms, RotateLeft, Confirm, Confirm, RotateLeft, RotateLeft, Confirm, Confirm,
+                OpenRooms,
+                RotateLeft,
+                Confirm,
+                Confirm,
+                RotateRight,
+                RotateRight,
+                RotateRight,
+                Confirm,
+                Confirm,
                 Confirm,
             ] {
                 session.game.input(event);

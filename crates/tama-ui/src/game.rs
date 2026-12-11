@@ -23,7 +23,8 @@ const GARDEN_CHECKPOINT_START: usize = FURNITURE_CHECKPOINT_START + FURNITURE_BY
 pub const CHECKPOINT_LEN: usize = GARDEN_CHECKPOINT_START + Plant::ALL.len();
 pub(crate) const ROOMS: [&str; 4] = ["СПАЛЬНЯ", "КУХНЯ", "ВАННАЯ", "САД"];
 const ACTION_ROOMS: u8 = 4;
-const ACTION_DOOR: u8 = 5;
+const ACTION_GUESTS: u8 = 5;
+const ACTION_DOOR: u8 = 6;
 pub(crate) const PETS: [&str; 6] = [
     "ТУНГ ТУНГ САХУР",
     "ХЕЛЛОУ КИТТИ",
@@ -47,6 +48,9 @@ pub(crate) const HIDE_FOOD: u8 = 10;
 const REACTION_MS: u32 = 1_750;
 pub(crate) const CARE_ARRIVAL_MS: u32 = 300;
 const HUNGER_REMINDER_MS: u32 = 30_000;
+const VISITOR_COOLDOWN_MS: u32 = 600_000;
+const VISITOR_DURATION_MS: u32 = 8_000;
+const VISITOR_COUNT: u8 = 11;
 const SCENE_INTERVAL_MS: u32 = 60_000;
 const SCENE_DURATION_MS: u32 = 2_400;
 
@@ -74,6 +78,11 @@ pub(crate) enum Screen {
     Album(u8),
     Furniture(Editor),
     Guest(u8),
+    Invite(u8),
+    Visitor {
+        guest: u8,
+        remaining: u32,
+    },
     Doorstep {
         visitor: u8,
         later: bool,
@@ -143,6 +152,8 @@ pub struct Game {
     unlocked: u8,
     fed_full: u8,
     doorstep: Doorstep,
+    visitor_cooldown: u32,
+    next_visitor: u8,
     save_warning: bool,
     album_count: u8,
     pub(crate) garden: Garden,
@@ -166,6 +177,8 @@ impl Default for Game {
             unlocked: 1,
             fed_full: 0,
             doorstep: Doorstep::default(),
+            visitor_cooldown: VISITOR_COOLDOWN_MS,
+            next_visitor: 0,
             save_warning: false,
             album_count: 0,
             garden: Garden::default(),
@@ -246,6 +259,8 @@ impl Game {
         match self.screen {
             Screen::Home => "home",
             Screen::Actions(..) => "actions",
+            Screen::Invite(_) => "invite",
+            Screen::Visitor { .. } => "visitor",
             Screen::Care(_) => "care",
             Screen::Ingredients { .. } => "ingredients",
             Screen::Stove { .. } => "stove",
@@ -292,6 +307,7 @@ impl Game {
         }
         if let Tick(ms) = event {
             self.doorstep.advance(ms.get());
+            self.visitor_cooldown = self.visitor_cooldown.saturating_sub(ms.get());
             for pet in &mut self.pets[..usize::from(self.unlocked)] {
                 pet.advance(ms);
             }
@@ -316,6 +332,26 @@ impl Game {
             self.interrupt_scene();
             self.message = 0;
             self.message_ms = 0;
+        }
+        if matches!(self.screen, Visitor { .. }) && !matches!(event, Tick(_)) {
+            self.visitor_cooldown = VISITOR_COOLDOWN_MS;
+            self.screen = Home;
+        }
+        if matches!(event, Tick(ms) if ms.get() != 0)
+            && self.screen == Home
+            && self.message == 0
+            && self.visitor_cooldown == 0
+            && !self.save_warning
+            && !self.door_ready()
+            && !self.scene_event()
+        {
+            let guest = self.next_visitor;
+            self.next_visitor = (guest + 1) % VISITOR_COUNT;
+            self.screen = Visitor {
+                guest,
+                remaining: VISITOR_DURATION_MS,
+            };
+            return;
         }
         if event == Back {
             if back_at_envelope
@@ -360,6 +396,22 @@ impl Game {
             (Actions(3, _), Confirm) if self.room == GARDEN => Garden(0),
             (Actions(3, _), Confirm) => Furniture(Editor::Catalog(0)),
             (Actions(ACTION_ROOMS, _), Confirm) => Rooms(self.room as u8),
+            (Actions(ACTION_GUESTS, _), Confirm) => Invite(0),
+            (Invite(guest), RotateLeft | RotateRight) => {
+                Invite(rotate(guest, VISITOR_COUNT, event))
+            }
+            (Invite(guest), Confirm) => Visitor {
+                guest,
+                remaining: VISITOR_DURATION_MS,
+            },
+            (Visitor { guest, remaining }, Tick(ms)) if ms.get() < remaining => Visitor {
+                guest,
+                remaining: remaining - ms.get(),
+            },
+            (Visitor { .. }, Tick(_)) => {
+                self.visitor_cooldown = VISITOR_COOLDOWN_MS;
+                Home
+            }
             (Furniture(editor), RotateLeft | RotateRight | Confirm) => {
                 self.edit_furniture(editor, event)
             }
@@ -1407,6 +1459,37 @@ mod tests {
     }
 
     #[test]
+    fn invited_guest_preserves_snapshot_and_legacy_visit() {
+        let mut game = Game::default();
+        let before = game.snapshot();
+        for event in [Confirm, RotateLeft, Confirm, RotateLeft, Confirm] {
+            game.input(event);
+        }
+        assert!(matches!(game.screen, Screen::Visitor { guest: 10, .. }));
+        game.input(Back);
+        assert!(game.at_home());
+        assert_eq!(game.snapshot(), before);
+        game.input(Visit);
+        assert!(matches!(game.screen, Screen::Guest(1)));
+        assert_eq!(game.resident_count(), 2);
+    }
+
+    #[test]
+    fn spontaneous_guest_does_not_replace_an_open_menu_or_repeat_after_a_long_tick() {
+        let mut game = Game::default();
+        game.input(OpenRooms);
+        game.input(Tick(ElapsedMillis::new(VISITOR_COOLDOWN_MS + 2_400)));
+        assert!(matches!(game.screen, Screen::Rooms(_)));
+        game.input(Back);
+        game.input(Tick(ElapsedMillis::new(1)));
+        assert!(matches!(game.screen, Screen::Visitor { guest: 0, .. }));
+        game.input(Tick(ElapsedMillis::new(VISITOR_COOLDOWN_MS)));
+        assert!(game.at_home());
+        game.input(Tick(ElapsedMillis::new(1)));
+        assert!(game.at_home());
+    }
+
+    #[test]
     fn furniture_editor_moves_both_axes_and_commits_only_confirmed_edits() {
         let mut game = Game::default();
         let initial_checkpoint = game.save_checkpoint();
@@ -1631,7 +1714,15 @@ mod tests {
     fn garden_growth_advances_after_leaving_the_garden() {
         let mut game = Game::default();
         for event in [
-            OpenRooms, RotateLeft, Confirm, Confirm, RotateLeft, RotateLeft, Confirm, Confirm,
+            OpenRooms,
+            RotateLeft,
+            Confirm,
+            Confirm,
+            RotateRight,
+            RotateRight,
+            RotateRight,
+            Confirm,
+            Confirm,
         ] {
             game.input(event);
         }
