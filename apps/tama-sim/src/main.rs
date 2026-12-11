@@ -98,6 +98,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     window.set_input_callback(Box::new(Keyboard(Rc::clone(&keys))));
     let mut frame = Frame::new();
     let mut presented = None;
+    let mut photo = None;
     let mut last_tick = Instant::now();
     let mut frames = 0;
 
@@ -122,14 +123,25 @@ fn main() -> Result<(), Box<dyn Error>> {
                 if smoke {
                     continue;
                 }
-                if session.is_some() {
+                if let Some(play) = &session {
+                    let was_camera = play.game.in_camera();
+                    if let Some(shot) = VisualFrame::shutter(&play.game, event, presented) {
+                        photo = Some(shot);
+                    }
                     match input_game(&mut session, &mut menu, event, now) {
                         Ok(true) => {
                             window.set_title("TamaOS");
                             menu_dirty = true;
                             presented = None;
+                            photo = None;
                         }
-                        Ok(false) => {}
+                        Ok(false) => {
+                            if session.as_ref().is_some_and(|play| play.game.in_camera())
+                                != was_camera
+                            {
+                                presented = None;
+                            }
+                        }
                         Err(error) => {
                             eprintln!("Save failed: {error}");
                             window.set_title("TamaOS — ошибка сохранения");
@@ -156,21 +168,25 @@ fn main() -> Result<(), Box<dyn Error>> {
                 }
             }
         }
-        if let Some(play) = &mut session {
+        let next = if let Some(play) = &mut session {
             if let Err(error) = play.persist(&menu, now, false) {
                 eprintln!("Autosave failed: {error}");
             }
-            let visual = VisualFrame::capture(&play.game);
+            let visual = VisualFrame::for_display(&play.game, photo);
             if let Some(damage) = visual.damage_since(presented.as_ref()) {
                 visual.draw_region(&mut frame, damage)?;
             }
-            presented = Some(visual);
-        } else if menu_dirty {
-            menu.draw(&mut frame)?;
-            menu_dirty = false;
-        }
+            Some(visual)
+        } else {
+            if menu_dirty {
+                menu.draw(&mut frame)?;
+                menu_dirty = false;
+            }
+            None
+        };
         // minifb uses the framebuffer submission to poll input and refresh the native window.
         window.update_with_buffer(&frame.0, WIDTH.into(), HEIGHT.into())?;
+        presented = next;
         if smoke {
             frames += 1;
             if frames == 3 {

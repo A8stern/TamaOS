@@ -10,6 +10,7 @@ const SAVE_VERSION: u8 = 4;
 pub const SAVE_LEN: usize = CRC_START + 2;
 pub const CHECKPOINT_LEN: usize = PETS.len() * 3 + 5;
 pub(crate) const ROOMS: [&str; 3] = ["СПАЛЬНЯ", "КУХНЯ", "ВАННАЯ"];
+const ACTION_DOOR: u8 = 4;
 pub(crate) const PETS: [&str; 6] = [
     "ТУНГ ТУНГ САХУР",
     "ХЕЛЛОУ КИТТИ",
@@ -43,6 +44,9 @@ pub(crate) enum Screen {
     Menu(u8),
     Arcade(ActiveRound),
     Rooms(u8),
+    PhotoMenu(u8),
+    Camera,
+    Photo,
     Guest(u8),
     Doorstep {
         visitor: u8,
@@ -147,6 +151,11 @@ impl Game {
         self.screen == Screen::Home
     }
 
+    /// Whether Confirm acts as the live camera shutter.
+    pub fn in_camera(&self) -> bool {
+        self.screen == Screen::Camera
+    }
+
     /// Back stays in the bedroom while its invitation is visible.
     pub fn back_returns_to_title(&self) -> bool {
         self.at_home() && !self.show_door_envelope()
@@ -189,6 +198,9 @@ impl Game {
             Screen::Menu(_) => "games",
             Screen::Arcade(_) => "arcade",
             Screen::Rooms(_) => "rooms",
+            Screen::PhotoMenu(_) => "photo menu",
+            Screen::Camera => "camera",
+            Screen::Photo => "photo",
             Screen::Guest(_) => "guest",
             Screen::Doorstep { .. } => "doorstep",
             Screen::Reaction { .. } => "reaction",
@@ -212,6 +224,9 @@ impl Game {
         use Screen::*;
         let door_action = self.screen == Home && self.door_ready();
         let back_at_envelope = event == Back && self.at_home() && self.show_door_envelope();
+        if matches!(self.screen, Camera | Photo) && !matches!(event, Tick(_) | Back) {
+            return;
+        }
         if let Tick(ms) = event {
             self.doorstep.advance(ms.get());
             for pet in &mut self.pets[..usize::from(self.unlocked)] {
@@ -226,7 +241,7 @@ impl Game {
             if self.message_ms == 0 {
                 self.message = 0;
             }
-            if self.screen == Home
+            if matches!(self.screen, Home | Camera)
                 && self.message == 0
                 && self.hunger_reminder_ms == 0
                 && self.needs().satiety() <= MIN_PLAY_SATIETY
@@ -239,7 +254,9 @@ impl Game {
             self.message_ms = 0;
         }
         if event == Back {
-            if back_at_envelope || matches!(self.screen, Doorstep { .. } | Actions(3, true)) {
+            if back_at_envelope
+                || matches!(self.screen, Doorstep { .. } | Actions(ACTION_DOOR, true))
+            {
                 self.doorstep.dismiss();
             }
             self.screen = Home;
@@ -260,7 +277,7 @@ impl Game {
         self.screen = match (self.screen, event) {
             (Home, RotateLeft | RotateRight | Confirm) => Actions(0, door_action),
             (Actions(item, door), RotateLeft | RotateRight) => {
-                Actions(rotate(item, 3 + u8::from(door), event), door)
+                Actions(rotate(item, ACTION_DOOR + u8::from(door), event), door)
             }
             (Actions(0, _), Confirm) => Care(0),
             (Actions(1, _) | Menu(_), Confirm) if self.needs().satiety() <= MIN_PLAY_SATIETY => {
@@ -268,14 +285,18 @@ impl Game {
                 Home
             }
             (Actions(1, _), Confirm) => Menu(0),
-            (Actions(3, true), Confirm) => Doorstep {
+            (Actions(ACTION_DOOR, true), Confirm) => Doorstep {
                 visitor: self
                     .doorstep
                     .visitor(self.unlocked, PETS.len() as u8, self.pet as u8),
                 later: false,
                 wave_ms: 450,
             },
+            (Actions(2, _), Confirm) => PhotoMenu(0),
             (Actions(..), Confirm) => Rooms(self.room as u8),
+            (PhotoMenu(item), RotateLeft | RotateRight) => PhotoMenu(rotate(item, 2, event)),
+            (PhotoMenu(0), Confirm) => Camera,
+            (PhotoMenu(_), Confirm) => Photo,
             (
                 Doorstep {
                     visitor,
@@ -665,7 +686,7 @@ impl Game {
             (Result { .. }, Confirm | Tick(_)) => Home,
             (current, _) => current,
         };
-        if self.message != 0 || self.screen != Home {
+        if self.message != 0 || !matches!(self.screen, Home | Camera) {
             self.interrupt_scene();
         }
     }
@@ -687,7 +708,8 @@ impl Game {
         self.save_warning = warning;
         if warning {
             self.screen = match self.screen {
-                Screen::Actions(item, true) => Screen::Actions(item.min(2), false),
+                Screen::Actions(ACTION_DOOR, true) => Screen::Actions(3, false),
+                Screen::Actions(item, true) => Screen::Actions(item, false),
                 Screen::Doorstep { .. } => Screen::Home,
                 screen => screen,
             };

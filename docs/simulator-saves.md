@@ -15,3 +15,7 @@ Older snapshots retain their existing migration rules. If the simulator cannot r
 ## Automated regression journey
 
 Run `make test PROJECT=simulator` for the focused host suite or `make ci` for the same repository-wide checks used by GitHub Actions. The simulator tests drive semantic input through feeding, washing, return to the title, Continue, a forced production save checkpoint, and a fresh-session restore. Test saves use isolated temporary directories and never touch `.tamaos`.
+
+## Camera
+
+Open Photo from the room controls and choose Camera. The room and resident keep moving. Press Enter to capture the displayed image and Back to return to the room. Choose Latest Shot in the Photo menu to view the latest shot from the active session. On ESP32-S3, use the encoder's Confirm and the Back button.
