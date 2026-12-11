@@ -111,6 +111,32 @@ pub struct VisualFrame {
 }
 
 impl VisualFrame {
+    /// Accept a shutter only when the live camera frame has reached the display.
+    pub fn shutter(
+        game: &Game,
+        event: tama_domain::InputEvent,
+        presented: Option<Self>,
+    ) -> Option<Self> {
+        presented.filter(|frame| {
+            game.in_camera()
+                && event == tama_domain::InputEvent::Confirm
+                && frame.screen == Screen::Camera
+        })
+    }
+
+    /// Both the live camera and a captured photo use this overlay-free visual.
+    pub fn is_clean_photo(&self) -> bool {
+        self.screen == Screen::Camera
+    }
+
+    /// Render the latest photo while browsing it.
+    pub fn for_display(game: &Game, photo: Option<Self>) -> Self {
+        if game.screen == Screen::Photo {
+            return photo.unwrap_or_else(|| Self::capture(game));
+        }
+        Self::capture(game)
+    }
+
     pub fn capture(game: &Game) -> Self {
         use Screen::*;
         let mut frame = Self {
@@ -122,7 +148,7 @@ impl VisualFrame {
             doorstep_envelope: game.show_door_envelope(),
         };
         frame.screen = match game.screen {
-            Home | Actions(..) => {
+            Home | Camera | Actions(..) => {
                 frame.pet = game.pet;
                 frame.room = game.room;
                 frame.pose = home_pose(game);
@@ -234,7 +260,7 @@ impl VisualFrame {
             return None;
         }
         match (old.screen, self.screen) {
-            (Home | Actions(..), Home | Actions(..))
+            (Home | Actions(..), Home | Actions(..)) | (Camera, Camera)
                 if self.room == old.room && self.pet == old.pet =>
             {
                 let pose = (self.pose != old.pose).then(|| {
@@ -465,7 +491,11 @@ impl<D: PixelOutput> PixelOutput for TitlePet<'_, D> {
 fn render<D: PixelOutput>(frame: &VisualFrame, out: &mut D) -> Result<(), D::Error> {
     if !matches!(
         frame.screen,
-        Screen::Home | Screen::Actions(..) | Screen::Guest(_) | Screen::Doorstep { .. }
+        Screen::Home
+            | Screen::Camera
+            | Screen::Actions(..)
+            | Screen::Guest(_)
+            | Screen::Doorstep { .. }
     ) {
         out.fill(0, 0, WIDTH, HEIGHT, CREAM)?;
     }
@@ -483,13 +513,14 @@ fn render<D: PixelOutput>(frame: &VisualFrame, out: &mut D) -> Result<(), D::Err
         draw_objective(out, game.objective(), 14)?;
     }
     match frame.screen {
-        Screen::Home => home(frame, out),
+        Screen::Home | Screen::Camera => home(frame, out),
+        Screen::Photo => label(out, "НЕТ СНИМКОВ", 16, 57, 2, PLUM),
         Screen::Actions(item, door) => {
             home(frame, out)?;
             if door {
-                action_row(out, ["УХОД", "ИГРЫ", "КОМНАТЫ", "ДВЕРЬ"], item)
+                action_row(out, ["УХОД", "ИГРЫ", "ФОТО", "КОМН.", "ДВЕРЬ"], item)
             } else {
-                action_row(out, ["УХОД", "ИГРЫ", "КОМНАТЫ"], item)
+                action_row(out, ["УХОД", "ИГРЫ", "ФОТО", "КОМНАТЫ"], item)
             }
         }
         Screen::Doorstep {
@@ -544,6 +575,12 @@ fn render<D: PixelOutput>(frame: &VisualFrame, out: &mut D) -> Result<(), D::Err
             label(out, title, 16, 24, 2, PLUM)?;
             draw_objective(out, objective, 52)?;
             round.draw(out)
+        }
+        Screen::PhotoMenu(item) => {
+            label(out, "ФОТО", 16, 57, 2, PLUM)?;
+            button(out, "КАМЕРА", 16, 79, 208, item == 0)?;
+            button(out, "СНИМОК", 16, 114, 208, item == 1)?;
+            label(out, "НАЖМИ ДЛЯ СНИМКА", 16, 300, 1, PLUM)
         }
         Screen::Rooms(item) => {
             label(out, "КОМНАТЫ", 16, 57, 2, PLUM)?;
@@ -738,7 +775,7 @@ fn render<D: PixelOutput>(frame: &VisualFrame, out: &mut D) -> Result<(), D::Err
 const THOUGHT_POSE: u8 = 9;
 
 fn home_pose(game: &Game) -> HomePose {
-    let idle = game.screen == Screen::Home && game.message == 0;
+    let idle = (game.at_home() || game.in_camera()) && game.message == 0;
     let emotion = game.room_message();
     let ambient = if idle && game.scene_event() {
         if game.idle_thought() {
@@ -820,7 +857,7 @@ fn home<D: PixelOutput>(frame: &VisualFrame, out: &mut D) -> Result<(), D::Error
         out.fill(103, 92, 34, 8, PLUM)?;
         out.fill(108, 82, 24, 10, MINT)?;
     }
-    if ambient == THOUGHT_POSE {
+    if ambient == THOUGHT_POSE && frame.screen != Screen::Camera {
         paint(
             out,
             &[
@@ -830,7 +867,7 @@ fn home<D: PixelOutput>(frame: &VisualFrame, out: &mut D) -> Result<(), D::Error
             ],
         )?;
         label(out, "?", 173, 79, 2, PLUM)?;
-    } else if ambient != 0 {
+    } else if ambient != 0 && ambient != THOUGHT_POSE {
         room_beat(out, frame.room, ambient)?;
     }
     if frame.doorstep_envelope {
@@ -2176,6 +2213,72 @@ mod tests {
             );
             self.previous = Some(frame);
         }
+    }
+
+    #[test]
+    fn camera_shutter_uses_only_the_last_presented_live_pose() {
+        let mut game = Game::default();
+        for event in [Confirm, RotateRight, RotateRight, Confirm, Confirm] {
+            game.input(event);
+        }
+        assert!(game.in_camera());
+        let ordinary = VisualFrame::capture(&Game::default());
+        assert!(VisualFrame::shutter(&game, Confirm, Some(ordinary)).is_none());
+        assert!(VisualFrame::shutter(&game, Confirm, None).is_none());
+        let mut image = Comparison::new();
+        image.verify(&game);
+        let first = image.previous.unwrap();
+        let first_pixels = image.full.0.clone();
+
+        game.input(Tick(ElapsedMillis::new(3_000)));
+        let shot = VisualFrame::shutter(&game, Confirm, Some(first)).unwrap();
+        shot.draw_region(&mut image.full, Region::FULL).unwrap();
+        assert_eq!(image.full.0, first_pixels);
+        game.input(Confirm);
+        assert!(game.in_camera());
+        image.verify(&game);
+        assert_ne!(image.full.0, first_pixels);
+        let second = image.previous.unwrap();
+        assert!(VisualFrame::shutter(&game, Confirm, Some(second)) == Some(second));
+
+        game.input(Back);
+        assert!(game.at_home());
+        assert!(VisualFrame::shutter(&game, Confirm, Some(second)).is_none());
+        for event in [
+            Confirm,
+            RotateRight,
+            RotateRight,
+            Confirm,
+            RotateRight,
+            Confirm,
+        ] {
+            game.input(event);
+        }
+        assert_eq!(game.screen_name(), "photo");
+        VisualFrame::for_display(&game, Some(shot))
+            .draw_region(&mut image.full, Region::FULL)
+            .unwrap();
+        assert_eq!(image.full.0, first_pixels);
+    }
+
+    #[test]
+    fn camera_draws_the_room_without_the_idle_prompt() {
+        let mut game = Game::default();
+        game.clock = 180_000;
+        let mut image = Comparison::new();
+        image.verify(&game);
+        let with_prompt = image.full.0.clone();
+        assert_eq!(image.previous.unwrap().pose.ambient, THOUGHT_POSE);
+
+        game.screen = Screen::Camera;
+        image.verify(&game);
+        let clean = image.full.0.clone();
+        assert_ne!(with_prompt, clean);
+        let mut expected = VisualFrame::capture(&game);
+        expected.screen = Screen::Home;
+        expected.pose.ambient = 0;
+        expected.draw_region(&mut image.full, Region::FULL).unwrap();
+        assert_eq!(clean, image.full.0);
     }
 
     #[test]

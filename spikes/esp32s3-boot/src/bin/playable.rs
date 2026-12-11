@@ -130,6 +130,7 @@ fn main() -> ! {
     let mut back_since = None;
     let mut last = Instant::now();
     let mut previous = None;
+    let mut photo = None;
     let mut previous_warning = false;
     let mut transfers = 0u32;
 
@@ -168,7 +169,14 @@ fn main() -> ! {
             device.input(event, store.as_mut(), &mut game);
         }
         if confirm.pressed(sw.is_low(), now) {
+            let was_camera = game.in_camera();
+            if let Some(shot) = VisualFrame::shutter(&game, InputEvent::Confirm, previous) {
+                photo = Some(shot);
+            }
             device.input(InputEvent::Confirm, store.as_mut(), &mut game);
+            if game.in_camera() != was_camera {
+                previous = None;
+            }
         }
         let was_pressed = back_button.settled;
         if back_button.pressed(back.is_low(), now) {
@@ -187,6 +195,7 @@ fn main() -> ! {
 
         if device.at_title() {
             previous = None;
+            photo = None;
             previous_warning = false;
             let visual = device.visual();
             if title_selection != Some(visual) {
@@ -208,8 +217,8 @@ fn main() -> ! {
             continue;
         }
         title_selection = None;
-        let frame = VisualFrame::capture(&game);
-        let warning = device.save_pending();
+        let frame = VisualFrame::for_display(&game, photo);
+        let warning = device.save_pending() && !game.in_camera() && !frame.is_clean_photo();
         let damage = if warning != previous_warning {
             Some(Region::FULL)
         } else {
@@ -236,7 +245,10 @@ fn main() -> ! {
                         );
                     }
                 }
-                Err(error) => println!("display transfer failed: {}", error),
+                Err(error) => {
+                    previous = None;
+                    println!("display transfer failed: {}", error);
+                }
             }
         }
         delay.delay_millis(1);
