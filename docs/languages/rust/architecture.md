@@ -102,3 +102,7 @@ layout and existing elapsed-time window. Activities use no saved state.
 Care reactions and navigation retain priority. The camera captures the
 same visible furniture and resident activity. Verify deterministic item
 selection, moved and removed objects, interruption and dirty/full rendering.
+
+### Guest-only visits clearance
+
+`aligned` via TamaOS Architecture and Rust Architect against the guest-only decision in [game design](../../game-design.md). The portable UI owns the fixed-size guest selector, current visitor, and elapsed-time cooldown. The resident doorstep and save schema retain their existing behavior. The same renderer and semantic controls serve simulator and firmware.
