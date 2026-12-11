@@ -110,8 +110,12 @@ fn greeting_is_the_only_natural_step_that_changes_the_unlock_checkpoint() {
     assert_eq!(game.resident_count(), 2);
 
     let after = game.save_checkpoint();
-    assert_eq!(&after[..after.len() - 1], &before[..before.len() - 1]);
-    assert_eq!(after[after.len() - 1], 2);
+    let mut changes = before
+        .into_iter()
+        .zip(after)
+        .filter(|(old, new)| old != new);
+    assert_eq!(changes.next(), Some((1, 2)));
+    assert_eq!(changes.next(), None);
     let mut restored = Game::restore(&game.snapshot()).unwrap();
     assert_eq!(restored.save_checkpoint(), after);
     assert_eq!(restored.active_resident(), 0);

@@ -8,6 +8,8 @@ use tama_domain::{CookingResult, Ingredient, Meal, STOVE_BURNS_MS, STOVE_READY_M
 mod doorstep;
 use doorstep::{draw_doorstep, draw_envelope, DOORSTEP_ENVELOPE};
 
+use crate::furniture::{self, Axis, Editor, Layout, COLUMNS, ITEMS, ROWS};
+
 pub const WIDTH: u16 = 240;
 pub const HEIGHT: u16 = 320;
 
@@ -109,6 +111,7 @@ pub struct VisualFrame {
     needs: [u8; 3],
     pose: HomePose,
     doorstep_envelope: bool,
+    furniture: Layout,
 }
 
 impl VisualFrame {
@@ -147,12 +150,19 @@ impl VisualFrame {
             needs: [0; 3],
             pose: HomePose::default(),
             doorstep_envelope: game.show_door_envelope(),
+            furniture: [0; ITEMS.len()],
         };
         frame.screen = match game.screen {
             Home | Camera | Actions(..) => {
                 frame.pet = game.pet;
                 frame.room = game.room;
                 frame.pose = home_pose(game);
+                frame.furniture = game.furniture();
+                game.screen
+            }
+            Furniture(_) => {
+                frame.room = game.room;
+                frame.furniture = game.furniture();
                 game.screen
             }
             Care(_) => {
@@ -279,7 +289,9 @@ impl VisualFrame {
                 Stove { first, second, .. },
             ) if first == old_first && second == old_second => Some(area(16, 158, 208, 84)),
             (Home | Actions(..), Home | Actions(..)) | (Camera, Camera)
-                if self.room == old.room && self.pet == old.pet =>
+                if self.room == old.room
+                    && self.pet == old.pet
+                    && self.furniture == old.furniture =>
             {
                 let pose = (self.pose != old.pose).then(|| {
                     let before = HomePose {
@@ -514,6 +526,7 @@ fn render<D: PixelOutput>(frame: &VisualFrame, out: &mut D) -> Result<(), D::Err
             | Screen::Actions(..)
             | Screen::Guest(_)
             | Screen::Doorstep { .. }
+            | Screen::Furniture(_)
     ) {
         out.fill(0, 0, WIDTH, HEIGHT, CREAM)?;
     }
@@ -532,13 +545,18 @@ fn render<D: PixelOutput>(frame: &VisualFrame, out: &mut D) -> Result<(), D::Err
     }
     match frame.screen {
         Screen::Home | Screen::Camera => home(frame, out),
+        Screen::Furniture(editor) => furniture_editor(frame, out, editor),
         Screen::Photo => label(out, "НЕТ СНИМКОВ", 16, 57, 2, PLUM),
         Screen::Actions(item, door) => {
             home(frame, out)?;
             if door {
-                action_row(out, ["УХОД", "ИГРЫ", "ФОТО", "КОМН.", "ДВЕРЬ"], item)
+                action_row(
+                    out,
+                    ["УХОД", "ИГРЫ", "ФОТО", "МЕБ.", "КОМН.", "ДВЕРЬ"],
+                    item,
+                )
             } else {
-                action_row(out, ["УХОД", "ИГРЫ", "ФОТО", "КОМНАТЫ"], item)
+                action_row(out, ["УХОД", "ИГРЫ", "ФОТО", "МЕБЕЛЬ", "КОМН."], item)
             }
         }
         Screen::Doorstep {
@@ -897,12 +915,16 @@ fn home_pose(game: &Game) -> HomePose {
     }
 }
 
-fn home<D: PixelOutput>(frame: &VisualFrame, out: &mut D) -> Result<(), D::Error> {
-    match frame.room {
-        0 => bedroom(out)?,
-        1 => kitchen(out)?,
-        _ => bathroom(out)?,
+fn room_background<D: PixelOutput>(out: &mut D, room: usize) -> Result<(), D::Error> {
+    match room {
+        0 => bedroom(out),
+        1 => kitchen(out),
+        _ => bathroom(out),
     }
+}
+
+fn home<D: PixelOutput>(frame: &VisualFrame, out: &mut D) -> Result<(), D::Error> {
+    room_background(out, frame.room)?;
     let HomePose {
         motion,
         ambient,
@@ -962,16 +984,133 @@ fn home<D: PixelOutput>(frame: &VisualFrame, out: &mut D) -> Result<(), D::Error
     } else if ambient != 0 && ambient != THOUGHT_POSE {
         room_beat(out, frame.room, ambient)?;
     }
-    if frame.doorstep_envelope {
-        draw_envelope(out)?;
-    }
     if emotion == 7 {
         for (x, y, s) in [(64, 142, 8), (171, 166, 10), (159, 113, 7), (59, 184, 5)] {
             out.fill(x, y, s, s, PAPER)?;
             out.fill(x + 2, y + 2, 2, 2, MINT)?;
         }
     }
+    draw_layout(out, frame.furniture)?;
+    if frame.doorstep_envelope {
+        draw_envelope(out)?;
+    }
     Ok(())
+}
+
+const CELL_W: u16 = 44;
+const CELL_H: u16 = 40;
+
+fn furniture_cell(cell: u8) -> (u16, u16) {
+    let index = u16::from(cell - 1);
+    (
+        10 + index % u16::from(COLUMNS) * CELL_W,
+        196 + index / u16::from(COLUMNS) * CELL_H,
+    )
+}
+
+fn draw_layout<D: PixelOutput>(out: &mut D, layout: Layout) -> Result<(), D::Error> {
+    for (item, cell) in layout.into_iter().enumerate() {
+        if cell != 0 {
+            furniture_item(out, item, cell)?;
+        }
+    }
+    Ok(())
+}
+
+fn furniture_item<D: PixelOutput>(out: &mut D, item: usize, cell: u8) -> Result<(), D::Error> {
+    let (x, y) = furniture_cell(cell);
+    match item {
+        0 => paint(
+            out,
+            &[
+                (x + 5, y + 22, 34, 15, PLUM),
+                (x + 7, y + 17, 30, 14, rgb(197, 110, 150)),
+                (x + 10, y + 19, 24, 5, PEACH),
+            ],
+        ),
+        1 => paint(
+            out,
+            &[
+                (x + 13, y + 34, 18, 3, PLUM),
+                (x + 20, y + 16, 4, 18, BROWN),
+                (x + 13, y + 5, 18, 7, rgb(250, 201, 111)),
+                (x + 9, y + 11, 26, 8, rgb(250, 201, 111)),
+                (x + 9, y + 18, 26, 2, BROWN),
+            ],
+        ),
+        _ => paint(
+            out,
+            &[
+                (x + 8, y + 22, 4, 15, PLUM),
+                (x + 32, y + 22, 4, 15, PLUM),
+                (x + 4, y + 17, 36, 8, BROWN),
+                (x + 7, y + 15, 30, 4, rgb(211, 152, 109)),
+            ],
+        ),
+    }
+}
+
+fn furniture_editor<D: PixelOutput>(
+    frame: &VisualFrame,
+    out: &mut D,
+    editor: Editor,
+) -> Result<(), D::Error> {
+    room_background(out, frame.room)?;
+    panel(out, 10, 12, 220, 47, PAPER)?;
+    label(out, ROOMS[frame.room], 17, 21, 1, PLUM)?;
+    let (item, cell) = match editor {
+        Editor::Catalog(item) => {
+            label(out, "ВЫБЕРИ ПРЕДМЕТ", 17, 35, 2, PLUM)?;
+            draw_layout(out, frame.furniture)?;
+            return action_row(out, ITEMS, item);
+        }
+        Editor::Options { item, cell, .. } | Editor::Moving { item, cell, .. } => (item, cell),
+    };
+    label(out, ITEMS[usize::from(item)], 17, 35, 2, PLUM)?;
+    let free = furniture::available(frame.furniture, item, cell);
+    if !free {
+        label(out, "ЗАНЯТО", 177, 37, 1, BROWN)?;
+    }
+    for index in 1..=COLUMNS * ROWS {
+        let (x, y) = furniture_cell(index);
+        let color = if index == cell {
+            if free {
+                MINT
+            } else {
+                rgb(197, 75, 96)
+            }
+        } else {
+            DUST
+        };
+        paint(
+            out,
+            &[
+                (x, y, CELL_W - 1, 1, color),
+                (x, y + CELL_H - 2, CELL_W - 1, 1, color),
+                (x, y, 1, CELL_H - 1, color),
+                (x + CELL_W - 2, y, 1, CELL_H - 1, color),
+            ],
+        )?;
+    }
+    let mut placed = frame.furniture;
+    placed[usize::from(item)] = 0;
+    draw_layout(out, placed)?;
+    if free {
+        furniture_item(out, usize::from(item), cell)?;
+    }
+    match editor {
+        Editor::Options { option, .. } => {
+            action_row(out, ["ПО ГОР.", "ПО ВЕРТ.", "ПОСТАВЬ", "УБЕРИ"], option)
+        }
+        Editor::Moving { axis, .. } => {
+            let hint = match axis {
+                Axis::Horizontal => "ВЛЕВО / ВПРАВО",
+                Axis::Vertical => "ВЫШЕ / НИЖЕ",
+            };
+            button(out, hint, 10, 280, 220, true)
+        }
+        Editor::Catalog(_) => Ok(()),
+    }
 }
 
 fn room_beat<D: PixelOutput>(out: &mut D, room: usize, phase: u8) -> Result<(), D::Error> {
@@ -2406,6 +2545,72 @@ mod tests {
             );
             comparison.verify(&game);
         }
+    }
+
+    #[test]
+    fn doorstep_envelope_stays_visible_over_furniture() {
+        let mut frame = VisualFrame::capture(&Game::default());
+        frame.furniture = [0, 5, 0];
+        let mut pixels = Image(vec![0; usize::from(WIDTH) * usize::from(HEIGHT)]);
+        frame.draw_region(&mut pixels, Region::FULL).unwrap();
+        let seal = 211 * usize::from(WIDTH) + 212;
+        assert_ne!(pixels.0[seal], rgb(195, 115, 129));
+
+        let old = frame;
+        frame.doorstep_envelope = true;
+        let damage = frame.damage_since(Some(&old)).unwrap();
+        frame.draw_region(&mut pixels, damage).unwrap();
+        assert_eq!(pixels.0[seal], rgb(195, 115, 129));
+    }
+
+    #[test]
+    fn furniture_editor_and_committed_room_match_incremental_drawing() {
+        let mut game = Game::default();
+        let mut comparison = Comparison::new();
+        comparison.verify(&game);
+        let empty = comparison.full.0.clone();
+        for event in [
+            Confirm,
+            RotateRight,
+            RotateRight,
+            RotateRight,
+            Confirm,
+            Confirm,
+            Confirm,
+            RotateRight,
+            Confirm,
+            Confirm,
+            RotateRight,
+            Confirm,
+            Confirm,
+        ] {
+            game.input(event);
+            comparison.verify(&game);
+        }
+        assert_eq!(game.furniture(), [7, 0, 0]);
+        assert!(game.screen == Screen::Home);
+        let (x, y) = furniture_cell(7);
+        let edge = usize::from(y + 23) * usize::from(WIDTH) + usize::from(x + 5);
+        assert_eq!(comparison.full.0[edge], PLUM);
+        assert_ne!(empty[edge], PLUM);
+
+        for ms in [4_490, 60_100, 62_401, 120_300] {
+            game.clock = ms;
+            comparison.verify(&game);
+            assert_eq!(comparison.full.0[edge], PLUM);
+        }
+
+        for event in [Confirm, RotateRight, RotateRight, Confirm, Confirm] {
+            game.input(event);
+            comparison.verify(&game);
+        }
+        let live = VisualFrame::capture(&game);
+        let photo = VisualFrame::shutter(&game, Confirm, Some(live)).unwrap();
+        assert!(photo.is_clean_photo());
+        photo
+            .draw_region(&mut comparison.full, Region::FULL)
+            .unwrap();
+        assert_eq!(comparison.full.0[edge], PLUM);
     }
 
     #[test]
