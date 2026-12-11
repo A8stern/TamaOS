@@ -1,6 +1,8 @@
 use crate::arcade::{self, ActiveRound, CatalogId, Input as ArcadeInput, Legacy};
 use crate::doorstep::Doorstep;
-use tama_domain::{InputEvent, PetState};
+use tama_domain::{
+    cook, CookingResult, ElapsedMillis, Ingredient, InputEvent, PetState, STOVE_BURNS_MS,
+};
 
 const LEGACY_PETS: u8 = 4;
 const PET_SAVE_BYTES: usize = 7;
@@ -44,6 +46,16 @@ pub(crate) enum Screen {
     Home,
     Actions(u8, bool),
     Care(u8),
+    Ingredients {
+        first: Option<Ingredient>,
+        choice: u8,
+    },
+    Stove {
+        first: Ingredient,
+        second: Ingredient,
+        clock: u32,
+    },
+    Cooked(CookingResult),
     Menu(u8),
     Arcade(ActiveRound),
     Rooms(u8),
@@ -210,6 +222,9 @@ impl Game {
             Screen::Home => "home",
             Screen::Actions(..) => "actions",
             Screen::Care(_) => "care",
+            Screen::Ingredients { .. } => "ingredients",
+            Screen::Stove { .. } => "stove",
+            Screen::Cooked(_) => "cooked",
             Screen::Menu(_) => "games",
             Screen::Arcade(_) => "arcade",
             Screen::Rooms(_) => "rooms",
@@ -351,7 +366,7 @@ impl Game {
                 self.doorstep.dismiss();
                 Home
             }
-            (Care(item), RotateLeft | RotateRight) => Care(rotate(item, 3, event)),
+            (Care(item), RotateLeft | RotateRight) => Care(rotate(item, 4, event)),
             (Care(item), Confirm) => match item {
                 0 => {
                     self.message_ms = care_duration(self.room != KITCHEN);
@@ -383,7 +398,71 @@ impl Game {
                     self.message = 7;
                     Home
                 }
+                2 => Ingredients {
+                    first: None,
+                    choice: 0,
+                },
                 _ => Home,
+            },
+            (Ingredients { first, choice }, RotateLeft | RotateRight) => Ingredients {
+                first,
+                choice: rotate(choice, Ingredient::ALL.len() as u8, event),
+            },
+            (Ingredients { first, choice }, Confirm) => {
+                let selected = Ingredient::ALL[usize::from(choice)];
+                match first {
+                    None => Ingredients {
+                        first: Some(selected),
+                        choice,
+                    },
+                    Some(first) if first != selected => Stove {
+                        first,
+                        second: selected,
+                        clock: 0,
+                    },
+                    Some(_) => self.screen,
+                }
+            }
+            (
+                Stove {
+                    first,
+                    second,
+                    clock,
+                },
+                Tick(ms),
+            ) => {
+                let clock = clock.saturating_add(ms.get());
+                if clock >= STOVE_BURNS_MS {
+                    Cooked(CookingResult::Burnt)
+                } else {
+                    Stove {
+                        first,
+                        second,
+                        clock,
+                    }
+                }
+            }
+            (
+                Stove {
+                    first,
+                    second,
+                    clock,
+                },
+                Confirm,
+            ) => {
+                let result = cook(first, second, ElapsedMillis::new(clock));
+                if matches!(result, CookingResult::Meal(_)) {
+                    if self.needs().satiety() < 100 {
+                        self.fed_full = 0;
+                    }
+                    self.pets[self.pet].feed_meal();
+                    self.room = KITCHEN;
+                }
+                Cooked(result)
+            }
+            (Cooked(_), Confirm) => Ingredients {
+                first: None,
+                choice: 0,
             },
             (Rooms(item), RotateLeft | RotateRight) => {
                 Rooms(rotate(item, ROOMS.len() as u8, event))
@@ -1089,6 +1168,86 @@ mod tests {
         assert_eq!(game.needs().snapshot(), [45, 70, 80, 0x40, 0xe2, 1, 0]);
         let migrated = game.snapshot();
         assert_eq!(Game::restore(&migrated).unwrap().snapshot(), migrated);
+    }
+
+    #[test]
+    fn hungry_pet_can_experiment_retry_and_earn_a_meal() {
+        let mut game = Game::default();
+        game.input(Tick(ElapsedMillis::new(u32::MAX)));
+        for event in [Confirm, Confirm, RotateRight, RotateRight, Confirm, Confirm] {
+            game.input(event);
+        }
+        game.input(Confirm);
+        assert!(matches!(
+            game.screen,
+            Screen::Ingredients {
+                first: Some(Ingredient::Egg),
+                ..
+            }
+        ));
+
+        for event in [
+            RotateRight,
+            RotateRight,
+            Confirm,
+            Tick(ElapsedMillis::new(1_500)),
+            Confirm,
+        ] {
+            game.input(event);
+        }
+        assert!(game.screen == Screen::Cooked(CookingResult::UnknownRecipe));
+        assert_eq!(game.needs().satiety(), 0);
+
+        for event in [
+            Confirm,
+            Confirm,
+            RotateRight,
+            Confirm,
+            Tick(ElapsedMillis::new(1_000)),
+            Tick(ElapsedMillis::new(400)),
+            Confirm,
+        ] {
+            game.input(event);
+        }
+        assert!(game.screen == Screen::Cooked(CookingResult::Meal(tama_domain::Meal::Omelet)));
+        assert_eq!((game.needs().satiety(), game.needs().mood()), (50, 0));
+        game.input(Confirm);
+        assert_eq!(game.needs().satiety(), 50);
+
+        let mut loaded = Game::restore(&game.snapshot()).unwrap();
+        assert!(loaded.screen == Screen::Home);
+        assert_eq!(loaded.needs().satiety(), 50);
+        assert_eq!(loaded.room, KITCHEN);
+        loaded.input(OpenCare);
+        loaded.input(Confirm);
+        assert_eq!(loaded.needs().satiety(), 70);
+    }
+
+    #[test]
+    fn early_late_and_cancelled_stove_actions_do_not_feed_the_pet() {
+        let mut game = Game::default();
+        for (elapsed, finish, expected) in [
+            (1_399, Confirm, Screen::Cooked(CookingResult::TooSoon)),
+            (u32::MAX, RotateLeft, Screen::Cooked(CookingResult::Burnt)),
+            (1_400, Back, Screen::Home),
+        ] {
+            for event in [
+                OpenCare,
+                RotateRight,
+                RotateRight,
+                Confirm,
+                Confirm,
+                RotateRight,
+                Confirm,
+            ] {
+                game.input(event);
+            }
+            game.input(Tick(ElapsedMillis::new(elapsed)));
+            let before = game.needs();
+            game.input(finish);
+            assert!(game.screen == expected);
+            assert_eq!(game.needs(), before);
+        }
     }
 
     #[test]

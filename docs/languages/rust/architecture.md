@@ -64,3 +64,7 @@ host-only app. Use one background flash operation to keep the window responsive.
 The install command packages the separate simulator and pinned flashing tool.
 Review exact-SHA and digest validation, explicit port selection, save partition
 compatibility, error reporting, and host and hardware evidence.
+
+### Cooking clearance
+
+`aligned` via `$tamaos-architecture` and `$tamaos-rust-architect` against the design MVP clearance and [project architecture](../../architecture.md) §§3–6. `tama-domain` owns the ingredient pairs, stove window and satiety gains. `tama-ui` owns Care navigation and the transient cooking attempt, driven by semantic input and elapsed ticks. The existing pixel output and save envelope cover rendering and the resulting change in satiety. Verify recipe discovery, stove timing boundaries, snack availability, save/restore and full/partial frame equality on the host.

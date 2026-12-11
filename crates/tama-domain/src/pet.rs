@@ -1,4 +1,4 @@
-use crate::ElapsedMillis;
+use crate::{ElapsedMillis, Meal};
 
 const NEEDS_STEP_MS: u32 = 15 * 60 * 1_000;
 const MAX_NEED: u8 = 100;
@@ -43,6 +43,10 @@ impl PetState {
 
     pub fn feed(&mut self) {
         self.satiety = (self.satiety + 20).min(MAX_NEED);
+    }
+
+    pub fn feed_meal(&mut self) {
+        self.satiety = (self.satiety + Meal::SATIETY).min(MAX_NEED);
     }
 
     pub fn reward(&mut self, mood: u8) {
@@ -125,6 +129,20 @@ mod tests {
         assert_eq!((pet.satiety(), pet.mood()), (98, 79));
         pet.feed();
         assert_eq!((pet.satiety(), pet.mood()), (100, 79));
+    }
+
+    #[test]
+    fn a_meal_restores_more_satiety_than_a_snack_and_preserves_other_needs() {
+        let hungry = PetState::from_snapshot([0, 44, 58, 0, 0, 0, 0]).unwrap();
+        let mut snack = hungry;
+        let mut meal = hungry;
+        snack.feed();
+        meal.feed_meal();
+        assert_eq!((snack.satiety(), meal.satiety()), (20, 50));
+        assert_eq!((meal.mood(), meal.cleanliness()), (44, 58));
+        meal.feed_meal();
+        meal.feed_meal();
+        assert_eq!(meal.satiety(), 100);
     }
 
     #[test]
