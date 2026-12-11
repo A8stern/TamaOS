@@ -90,6 +90,7 @@ impl SectorScan {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Record {
     pub sequence: u32,
+    pub generation: u8,
     pub snapshot: Option<Snapshot>,
 }
 
@@ -121,6 +122,10 @@ pub fn encode(record: Record, slot: u8) -> [u8; SIZE] {
         bytes[9] = 1;
         bytes[10..HEADER].copy_from_slice(&(snapshot.len as u16).to_le_bytes());
         bytes[HEADER..CRC_START].copy_from_slice(&snapshot.bytes);
+        // Keep the page layout and snapshot length. The unclaimed padding byte is covered by CRC.
+        if snapshot.len < PAYLOAD {
+            bytes[CRC_START - 1] = record.generation;
+        }
     }
     let checksum = crc(&bytes[..CRC_START]);
     bytes[CRC_START..BODY].copy_from_slice(&checksum.to_le_bytes());
@@ -146,7 +151,16 @@ pub fn decode(bytes: &[u8; SIZE], slot: u8) -> Option<Record> {
         (1, 1..=PAYLOAD) => Some(Snapshot::new(&bytes[HEADER..HEADER + len])?),
         _ => return None,
     };
-    Some(Record { sequence, snapshot })
+    let generation = if snapshot.is_some() && len < PAYLOAD {
+        bytes[CRC_START - 1]
+    } else {
+        0
+    };
+    Some(Record {
+        sequence,
+        generation,
+        snapshot,
+    })
 }
 
 pub fn decode_legacy(bytes: &[u8; LEGACY_SIZE], slot: u8) -> Option<Record> {
@@ -166,7 +180,11 @@ pub fn decode_legacy(bytes: &[u8; LEGACY_SIZE], slot: u8) -> Option<Record> {
         1 => Some(Snapshot::new(&bytes[12..62])?),
         _ => return None,
     };
-    Some(Record { sequence, snapshot })
+    Some(Record {
+        sequence,
+        generation: 0,
+        snapshot,
+    })
 }
 
 pub fn crc(bytes: &[u8]) -> u32 {
@@ -221,6 +239,7 @@ mod tests {
             assert!(decode_legacy(&legacy, (slot + 1) % 3).is_none());
             let new = Record {
                 sequence: 8,
+                generation: 0,
                 snapshot: Snapshot::new(&[slot; 67]),
             };
             let mut encoded = encode(new, slot);
@@ -253,10 +272,12 @@ mod tests {
         let legacy = || Some(scans(&rollback, &[0xff; LEGACY_SIZE], 0, decode_legacy));
         let migrated = Record {
             sequence: 11,
+            generation: 0,
             snapshot: Snapshot::new(&[7; 67]),
         };
         let deletion = Record {
             sequence: 12,
+            generation: 0,
             snapshot: None,
         };
         let mut records = [migrated, deletion].map(|record| encode(record, 0));
@@ -288,6 +309,7 @@ mod tests {
     fn checks_length_even_with_a_valid_record_checksum() {
         let record = Record {
             sequence: 1,
+            generation: 0,
             snapshot: Snapshot::new(&[0; 67]),
         };
         let mut bytes = encode(record, 0);
@@ -304,10 +326,12 @@ mod tests {
     fn interrupted_replacement_cannot_supersede_the_old_save() {
         let old = Record {
             sequence: 1,
+            generation: 0,
             snapshot: Snapshot::new(&[7; PAYLOAD]),
         };
         let new = Record {
             sequence: 2,
+            generation: 0,
             snapshot: Snapshot::new(&[9; PAYLOAD]),
         };
         let mut a = encode(old, 0);
@@ -323,9 +347,50 @@ mod tests {
     }
 
     #[test]
+    fn album_generation_commits_without_changing_the_v5_payload() {
+        let v5 = [5; 67];
+        let before_album = Record {
+            sequence: 10,
+            generation: 0,
+            snapshot: Snapshot::new(&v5),
+        };
+        let attached = Record {
+            sequence: 11,
+            generation: 4,
+            ..before_album
+        };
+        let replacement = Record {
+            sequence: 12,
+            ..before_album
+        };
+        let mut existing = encode(before_album, 0);
+        let mut page = encode(attached, 0);
+        existing[BODY..].copy_from_slice(&COMMITTED);
+        assert_eq!(decode(&existing, 0), Some(before_album));
+        assert_eq!(page[10..12], 67u16.to_le_bytes());
+        assert_eq!(page[HEADER..HEADER + v5.len()], v5);
+        assert_eq!(page[CRC_START - 1], 4);
+        let mut scan = SectorScan::default();
+        scan.observe(0, &existing, 0, decode);
+        scan.observe(1, &page, 0, decode);
+        assert_eq!(scan.newest, Some((0, before_album)));
+        page[BODY..].copy_from_slice(&COMMITTED);
+        scan.observe(1, &page, 0, decode);
+        assert_eq!(scan.newest, Some((1, attached)));
+
+        let mut page = encode(replacement, 0);
+        scan.observe(2, &page, 0, decode);
+        assert_eq!(scan.newest, Some((1, attached)));
+        page[BODY..].copy_from_slice(&COMMITTED);
+        scan.observe(2, &page, 0, decode);
+        assert_eq!(scan.newest, Some((2, replacement)));
+    }
+
+    #[test]
     fn distinguishes_a_committed_deletion_from_erased_flash() {
         let deleted = Record {
             sequence: 3,
+            generation: 0,
             snapshot: None,
         };
         let mut bytes = encode(deleted, 1);
@@ -338,10 +403,12 @@ mod tests {
     fn append_scan_recovers_existing_first_page_and_skips_torn_pages() {
         let old = Record {
             sequence: 4,
+            generation: 0,
             snapshot: Snapshot::new(&[7; PAYLOAD]),
         };
         let new = Record {
             sequence: 5,
+            generation: 0,
             snapshot: Snapshot::new(&[9; PAYLOAD]),
         };
         let mut a = encode(old, 0);
@@ -389,6 +456,7 @@ mod tests {
         let mut flash = [[[0xff; SECTOR_BYTES]; 2]; 3];
         let other = Record {
             sequence: 1,
+            generation: 0,
             snapshot: Snapshot::new(&[9; PAYLOAD]),
         };
         append(&mut flash[1], 1, other);
@@ -401,6 +469,7 @@ mod tests {
                 0,
                 Record {
                     sequence,
+                    generation: 0,
                     snapshot: Snapshot::new(&[sequence as u8; PAYLOAD]),
                 },
             );
@@ -417,6 +486,7 @@ mod tests {
 
         let next = Record {
             sequence: last + 1,
+            generation: 0,
             snapshot: Snapshot::new(&[7; PAYLOAD]),
         };
         let mut page = encode(next, 0);
@@ -440,6 +510,7 @@ mod tests {
                 0,
                 Record {
                     sequence: last + 2,
+                    generation: 0,
                     snapshot: None
                 }
             ),

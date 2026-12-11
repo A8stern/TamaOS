@@ -122,23 +122,12 @@ impl VisualFrame {
         presented: Option<Self>,
     ) -> Option<Self> {
         presented.filter(|frame| {
-            game.in_camera()
-                && event == tama_domain::InputEvent::Confirm
-                && frame.screen == Screen::Camera
+            game.in_camera() && event == tama_domain::InputEvent::Confirm && frame.is_clean_photo()
         })
     }
 
-    /// Both the live camera and a captured photo use this overlay-free visual.
     pub fn is_clean_photo(&self) -> bool {
         self.screen == Screen::Camera
-    }
-
-    /// Render the latest photo while browsing it.
-    pub fn for_display(game: &Game, photo: Option<Self>) -> Self {
-        if game.screen == Screen::Photo {
-            return photo.unwrap_or_else(|| Self::capture(game));
-        }
-        Self::capture(game)
     }
 
     pub fn capture(game: &Game) -> Self {
@@ -546,7 +535,7 @@ fn render<D: PixelOutput>(frame: &VisualFrame, out: &mut D) -> Result<(), D::Err
     match frame.screen {
         Screen::Home | Screen::Camera => home(frame, out),
         Screen::Furniture(editor) => furniture_editor(frame, out, editor),
-        Screen::Photo => label(out, "НЕТ СНИМКОВ", 16, 57, 2, PLUM),
+        Screen::Album(_) => label(out, "НЕТ СНИМКОВ", 16, 57, 2, PLUM),
         Screen::Actions(item, door) => {
             home(frame, out)?;
             if door {
@@ -689,7 +678,7 @@ fn render<D: PixelOutput>(frame: &VisualFrame, out: &mut D) -> Result<(), D::Err
         Screen::PhotoMenu(item) => {
             label(out, "ФОТО", 16, 57, 2, PLUM)?;
             button(out, "КАМЕРА", 16, 79, 208, item == 0)?;
-            button(out, "СНИМОК", 16, 114, 208, item == 1)?;
+            button(out, "АЛЬБОМ", 16, 114, 208, item == 1)?;
             label(out, "НАЖМИ ДЛЯ СНИМКА", 16, 300, 1, PLUM)
         }
         Screen::Rooms(item) => {
@@ -2494,11 +2483,12 @@ mod tests {
         ] {
             game.input(event);
         }
-        assert_eq!(game.screen_name(), "photo");
-        VisualFrame::for_display(&game, Some(shot))
-            .draw_region(&mut image.full, Region::FULL)
-            .unwrap();
-        assert_eq!(image.full.0, first_pixels);
+        assert_eq!(game.album_index(), Some(0));
+        game.set_album_count(3);
+        game.input(RotateLeft);
+        assert_eq!(game.album_index(), Some(2));
+        game.input(RotateRight);
+        assert_eq!(game.album_index(), Some(0));
     }
 
     #[test]

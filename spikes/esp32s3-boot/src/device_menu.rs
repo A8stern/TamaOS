@@ -22,6 +22,10 @@ impl DeviceMenu {
         self.playing.is_none()
     }
 
+    pub fn active_slot(&self) -> Option<usize> {
+        self.playing
+    }
+
     pub fn save_pending(&self) -> bool {
         self.retry_in_ms.is_some()
     }
@@ -37,7 +41,7 @@ impl DeviceMenu {
             if store.snapshot(slot) == Some(snapshot.as_slice()) {
                 Ok(())
             } else {
-                Self::commit(store, slot, Some(snapshot))
+                Self::commit(store, slot, Some(snapshot), false)
             }
         });
         self.retry_in_ms = result.is_err().then_some(SAVE_RETRY_MS);
@@ -61,8 +65,9 @@ impl DeviceMenu {
         store: &mut Store<'_>,
         slot: usize,
         snapshot: Option<[u8; tama_ui::SAVE_LEN]>,
+        replace: bool,
     ) -> Result<(), &'static str> {
-        store.commit(slot, snapshot)?;
+        store.commit(slot, snapshot, replace)?;
         log_slot(store, slot, "committed");
         Ok(())
     }
@@ -121,7 +126,7 @@ impl DeviceMenu {
         match action {
             Some(MenuAction::Create { slot, resident }) => {
                 let fresh = Game::new_with_resident(resident).ok_or("invalid resident")?;
-                Self::commit(store, slot, Some(fresh.snapshot()))?;
+                Self::commit(store, slot, Some(fresh.snapshot()), true)?;
                 *game = fresh;
                 self.playing = Some(slot);
             }
@@ -129,14 +134,14 @@ impl DeviceMenu {
                 let snapshot = store.snapshot(slot).ok_or("save unavailable")?;
                 let restored = Game::restore(snapshot).ok_or("invalid save")?;
                 if slot != store.preferred() {
-                    Self::commit(store, slot, Some(restored.snapshot()))?;
+                    Self::commit(store, slot, Some(restored.snapshot()), false)?;
                 }
                 log_slot(store, slot, "loaded");
                 *game = restored;
                 self.playing = Some(slot);
             }
             Some(MenuAction::Delete(slot)) => {
-                Self::commit(store, slot, None)?;
+                Self::commit(store, slot, None, true)?;
                 self.nav.deleted(slot);
             }
             None => {}

@@ -12,7 +12,7 @@ pub use art::{
     draw, draw_menu, draw_save_warning, resident_name, PixelOutput, Region, VisualFrame, HEIGHT,
     WIDTH,
 };
-pub use game::{Game, CHECKPOINT_LEN, SAVE_LEN};
+pub use game::{Game, ALBUM_CAPACITY, CHECKPOINT_LEN, SAVE_LEN};
 pub use menu::{
     slot_label, slot_title, MenuAction, MenuContext, MenuScreen, MenuState, SlotStatus, SLOT_COUNT,
 };

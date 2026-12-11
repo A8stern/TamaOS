@@ -10,7 +10,7 @@ const PARTITION_LEN: u32 = SECTOR * (2 * SLOT_COUNT) as u32;
 const BASE: u32 = LEGACY_BASE + PARTITION_LEN;
 const END: u32 = BASE + PARTITION_LEN;
 const _: () = assert!(SECTOR as usize == save_record::SECTOR_BYTES);
-const _: () = assert!(SAVE_LEN <= save_record::PAYLOAD);
+const _: () = assert!(SAVE_LEN < save_record::PAYLOAD);
 
 #[repr(align(4))]
 struct Aligned<T>(T);
@@ -113,7 +113,8 @@ fn scan_sector<const N: usize>(
 }
 
 pub struct Store<'d> {
-    flash: FlashStorage<'d>,
+    pub(crate) flash: FlashStorage<'d>,
+    pub(crate) album_available: bool,
     slots: [Slot; SLOT_COUNT],
 }
 
@@ -151,8 +152,13 @@ impl<'d> Store<'d> {
         {
             return None;
         }
+        let album_available = crate::album_flash::has_partition(&table);
         let slots = core::array::from_fn(|slot| Slot::recover(&mut flash, slot));
-        Some(Self { flash, slots })
+        Some(Self {
+            flash,
+            slots,
+            album_available,
+        })
     }
 
     pub fn statuses(&self) -> [SlotStatus; SLOT_COUNT] {
@@ -175,10 +181,42 @@ impl<'d> Store<'d> {
         }
     }
 
+    pub fn generation(&self, slot: usize) -> Option<u8> {
+        let slot = self.slots.get(slot)?;
+        (slot.status == SlotStatus::Ready).then_some(slot.newest?.generation)
+    }
+
+    pub fn assign_generation(
+        &mut self,
+        slot: usize,
+        snapshot: &[u8; SAVE_LEN],
+        generation: u8,
+    ) -> Result<(), &'static str> {
+        if self.generation(slot) != Some(0) || generation == 0 {
+            return Err("invalid album generation");
+        }
+        self.commit_record(slot, Some(snapshot), generation)
+    }
+
     pub fn commit(
         &mut self,
         slot: usize,
         snapshot: Option<[u8; SAVE_LEN]>,
+        replace: bool,
+    ) -> Result<(), &'static str> {
+        let generation = if replace || snapshot.is_none() {
+            0
+        } else {
+            self.generation(slot).unwrap_or(0)
+        };
+        self.commit_record(slot, snapshot.as_ref(), generation)
+    }
+
+    fn commit_record(
+        &mut self,
+        slot: usize,
+        snapshot: Option<&[u8; SAVE_LEN]>,
+        generation: u8,
     ) -> Result<(), &'static str> {
         let state = *self.slots.get(slot).ok_or("invalid slot")?;
         if state.status == SlotStatus::Unavailable {
@@ -194,10 +232,14 @@ impl<'d> Store<'d> {
             .checked_add(1)
             .ok_or("save sequence exhausted")?;
         let snapshot = match snapshot {
-            Some(bytes) => Some(Snapshot::new(&bytes).ok_or("invalid snapshot length")?),
+            Some(bytes) => Some(Snapshot::new(bytes).ok_or("invalid snapshot length")?),
             None => None,
         };
-        let record = Record { sequence, snapshot };
+        let record = Record {
+            sequence,
+            snapshot,
+            generation,
+        };
         let (bank, index, full) = save_record::write_plan(state.active_bank, state.next_page);
         let base = address(BASE, slot, bank);
         let offset = base + (index * SIZE) as u32;

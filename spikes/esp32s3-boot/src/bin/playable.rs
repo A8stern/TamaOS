@@ -15,6 +15,12 @@ use esp_storage::FlashStorage;
 use tama_domain::{ElapsedMillis, InputEvent};
 use tama_ui::{Game, MenuScreen, Region, SLOT_COUNT, VisualFrame, draw_save_warning};
 
+#[path = "../album_flash.rs"]
+mod album_flash;
+#[path = "../photo_record.rs"]
+mod photo_record;
+use album_flash::{Index as AlbumIndex, Pending as PendingPhoto};
+
 #[path = "../device_menu.rs"]
 mod device_menu;
 #[path = "../encoder.rs"]
@@ -130,7 +136,9 @@ fn main() -> ! {
     let mut back_since = None;
     let mut last = Instant::now();
     let mut previous = None;
-    let mut photo = None;
+    let mut capture: Option<PendingPhoto> = None;
+    let mut album = None;
+    let mut shown_photo = None;
     let mut previous_warning = false;
     let mut transfers = 0u32;
 
@@ -171,7 +179,20 @@ fn main() -> ! {
         if confirm.pressed(sw.is_low(), now) {
             let was_camera = game.in_camera();
             if let Some(shot) = VisualFrame::shutter(&game, InputEvent::Confirm, previous) {
-                photo = Some(shot);
+                if capture.is_some() {
+                    println!("TamaOS photo capture pending");
+                } else if let (Some(store), Some(slot)) = (store.as_mut(), device.active_slot()) {
+                    match PendingPhoto::begin(
+                        store,
+                        slot,
+                        shot,
+                        &game.snapshot(),
+                        panel.photo_scratch(),
+                    ) {
+                        Ok(pending) => capture = Some(pending),
+                        Err(error) => println!("TamaOS photo error: {}", error),
+                    }
+                }
             }
             device.input(InputEvent::Confirm, store.as_mut(), &mut game);
             if game.in_camera() != was_camera {
@@ -193,9 +214,26 @@ fn main() -> ! {
             device.input(event, store.as_mut(), &mut game);
         }
 
+        if let (Some(pending), Some(store)) = (&mut capture, store.as_mut()) {
+            match pending.step(store, &mut panel) {
+                Ok(false) => {}
+                Ok(true) => {
+                    capture = None;
+                    album = None;
+                    println!("TamaOS photo saved");
+                }
+                Err(error) => {
+                    capture = None;
+                    album = None;
+                    println!("TamaOS photo error: {}", error);
+                }
+            }
+        }
+
         if device.at_title() {
             previous = None;
-            photo = None;
+            album = None;
+            shown_photo = None;
             previous_warning = false;
             let visual = device.visual();
             if title_selection != Some(visual) {
@@ -217,8 +255,39 @@ fn main() -> ! {
             continue;
         }
         title_selection = None;
-        let frame = VisualFrame::for_display(&game, photo);
-        let warning = device.save_pending() && !game.in_camera() && !frame.is_clean_photo();
+        if let (Some(slot), Some(store), Some(_)) =
+            (device.active_slot(), store.as_mut(), game.album_index())
+        {
+            let album = album.get_or_insert_with(|| {
+                match AlbumIndex::recover(store, slot, panel.photo_scratch()) {
+                    Ok(index) => index,
+                    Err(error) => {
+                        println!("TamaOS album error: {}", error);
+                        AlbumIndex::empty()
+                    }
+                }
+            });
+            game.set_album_count(album.len());
+            if let Some(photo) = game.album_index().and_then(|index| album.get(index)) {
+                previous = None;
+                if shown_photo != Some(photo) {
+                    match panel.draw_photo(|offset, bytes| photo.read(store, offset, bytes)) {
+                        Ok(()) => shown_photo = Some(photo),
+                        Err(error) => {
+                            shown_photo = None;
+                            println!("TamaOS photo display failed: {}", error);
+                        }
+                    }
+                }
+                delay.delay_millis(1);
+                continue;
+            }
+        } else {
+            album = None;
+        }
+        shown_photo = None;
+        let frame = VisualFrame::capture(&game);
+        let warning = device.save_pending() && !game.in_camera();
         let damage = if warning != previous_warning {
             Some(Region::FULL)
         } else {
