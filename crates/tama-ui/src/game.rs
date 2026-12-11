@@ -2,7 +2,8 @@ use crate::arcade::{self, ActiveRound, CatalogId, Input as ArcadeInput, Legacy};
 use crate::doorstep::Doorstep;
 use crate::furniture::{self, Axis, Editor, Layout, ITEMS};
 use tama_domain::{
-    cook, CookingResult, ElapsedMillis, Ingredient, InputEvent, PetState, STOVE_BURNS_MS,
+    cook, CookingResult, ElapsedMillis, Garden, Ingredient, InputEvent, PetState, Plant,
+    STOVE_BURNS_MS,
 };
 
 const LEGACY_PETS: u8 = 4;
@@ -13,13 +14,14 @@ const V4_SAVE_LEN: usize = FURNITURE_START + 2;
 const FURNITURE_ROOMS: usize = 3;
 const FURNITURE_BYTES: usize = FURNITURE_ROOMS * ITEMS.len();
 const GARDEN_START: usize = FURNITURE_START + FURNITURE_BYTES;
-const CRC_START: usize = GARDEN_START + 8;
+const CRC_START: usize = GARDEN_START + Garden::SAVE_LEN;
 const SAVE_VERSION: u8 = 5;
 pub const ALBUM_CAPACITY: u8 = 3;
 pub const SAVE_LEN: usize = CRC_START + 2;
 const FURNITURE_CHECKPOINT_START: usize = PETS.len() * 3 + 5;
-pub const CHECKPOINT_LEN: usize = FURNITURE_CHECKPOINT_START + FURNITURE_BYTES;
-pub(crate) const ROOMS: [&str; 3] = ["СПАЛЬНЯ", "КУХНЯ", "ВАННАЯ"];
+const GARDEN_CHECKPOINT_START: usize = FURNITURE_CHECKPOINT_START + FURNITURE_BYTES;
+pub const CHECKPOINT_LEN: usize = GARDEN_CHECKPOINT_START + Plant::ALL.len();
+pub(crate) const ROOMS: [&str; 4] = ["СПАЛЬНЯ", "КУХНЯ", "ВАННАЯ", "САД"];
 const ACTION_ROOMS: u8 = 4;
 const ACTION_DOOR: u8 = 5;
 pub(crate) const PETS: [&str; 6] = [
@@ -35,6 +37,7 @@ const WIN: u8 = 2;
 const ATTIC: u8 = 8;
 const FULL: u8 = 16;
 pub(crate) const BATH: usize = 2;
+pub(crate) const GARDEN: usize = 3;
 const KITCHEN: usize = 1;
 pub(crate) const SNAKE_SIDE: u8 = 10;
 const MIN_PLAY_SATIETY: u8 = 20;
@@ -65,6 +68,7 @@ pub(crate) enum Screen {
     Menu(u8),
     Arcade(ActiveRound),
     Rooms(u8),
+    Garden(u8),
     PhotoMenu(u8),
     Camera,
     Album(u8),
@@ -141,6 +145,7 @@ pub struct Game {
     doorstep: Doorstep,
     save_warning: bool,
     album_count: u8,
+    pub(crate) garden: Garden,
 }
 
 impl Default for Game {
@@ -163,6 +168,7 @@ impl Default for Game {
             doorstep: Doorstep::default(),
             save_warning: false,
             album_count: 0,
+            garden: Garden::default(),
         }
     }
 }
@@ -227,15 +233,7 @@ impl Game {
             return false;
         };
         let payload = &bytes[..bytes.len() - 2];
-        (*version > SAVE_VERSION || Self::uses_pending_save_fields(payload))
-            && crc16(payload) == u16::from_le_bytes([*a, *b])
-    }
-
-    fn uses_pending_save_fields(payload: &[u8]) -> bool {
-        payload.len() == CRC_START
-            && payload[0] == SAVE_VERSION
-            && (payload[METADATA_START + 1] == 3
-                || payload[GARDEN_START..].iter().any(|&byte| byte != 0))
+        *version > SAVE_VERSION && crc16(payload) == u16::from_le_bytes([*a, *b])
     }
 
     /// Current needs of the active resident.
@@ -255,6 +253,7 @@ impl Game {
             Screen::Menu(_) => "games",
             Screen::Arcade(_) => "arcade",
             Screen::Rooms(_) => "rooms",
+            Screen::Garden(_) => "garden",
             Screen::PhotoMenu(_) => "photo menu",
             Screen::Camera => "camera",
             Screen::Album(_) => "album",
@@ -296,6 +295,7 @@ impl Game {
             for pet in &mut self.pets[..usize::from(self.unlocked)] {
                 pet.advance(ms);
             }
+            self.garden.advance(ms);
             if ms.get() >= SCENE_INTERVAL_MS - self.clock % SCENE_INTERVAL_MS {
                 self.scene_interrupted = false;
             }
@@ -357,6 +357,7 @@ impl Game {
                 wave_ms: 450,
             },
             (Actions(2, _), Confirm) => PhotoMenu(0),
+            (Actions(3, _), Confirm) if self.room == GARDEN => Garden(0),
             (Actions(3, _), Confirm) => Furniture(Editor::Catalog(0)),
             (Actions(ACTION_ROOMS, _), Confirm) => Rooms(self.room as u8),
             (Furniture(editor), RotateLeft | RotateRight | Confirm) => {
@@ -509,6 +510,12 @@ impl Game {
                 self.room = usize::from(item);
                 Home
             }
+            (Garden(item), RotateLeft | RotateRight) => Garden(rotate(item, 3, event)),
+            (Garden(item @ (0 | 1)), Confirm) => {
+                self.garden.tend(Plant::ALL[usize::from(item)]);
+                Garden(item)
+            }
+            (Garden(_), Confirm) => Home,
             (Guest(pet), RotateLeft | RotateRight) => {
                 let next = rotate(pet, self.unlocked, event);
                 Guest(if usize::from(next) == self.pet {
@@ -1039,6 +1046,7 @@ impl Game {
         }
         bytes[METADATA_START..FURNITURE_START].copy_from_slice(&self.save_metadata());
         bytes[FURNITURE_START..GARDEN_START].copy_from_slice(self.furniture.as_flattened());
+        bytes[GARDEN_START..CRC_START].copy_from_slice(&self.garden.snapshot());
         let crc = crc16(&bytes[..CRC_START]);
         bytes[CRC_START..].copy_from_slice(&crc.to_le_bytes());
         bytes
@@ -1057,7 +1065,10 @@ impl Game {
         }
         checkpoint[PETS.len() * 3..FURNITURE_CHECKPOINT_START]
             .copy_from_slice(&self.save_metadata());
-        checkpoint[FURNITURE_CHECKPOINT_START..].copy_from_slice(self.furniture.as_flattened());
+        checkpoint[FURNITURE_CHECKPOINT_START..GARDEN_CHECKPOINT_START]
+            .copy_from_slice(self.furniture.as_flattened());
+        checkpoint[GARDEN_CHECKPOINT_START..]
+            .copy_from_slice(&self.garden.growth().map(|stage| stage as u8));
         checkpoint
     }
 
@@ -1082,7 +1093,7 @@ impl Game {
             return None;
         }
         let resident_payload = if bytes.len() == SAVE_LEN {
-            if payload[0] != SAVE_VERSION || Self::uses_pending_save_fields(payload) {
+            if payload[0] != SAVE_VERSION {
                 return None;
             }
             &payload[..FURNITURE_START]
@@ -1122,7 +1133,8 @@ impl Game {
                         && usize::from(*unlocked) <= PETS.len()
                         && (*version != SAVE_VERSION || bytes.len() == SAVE_LEN)))
                     && *active < *unlocked
-                    && usize::from(*room) < ROOMS.len()
+                    && (usize::from(*room) < GARDEN
+                        || (*version == SAVE_VERSION && usize::from(*room) == GARDEN))
                     && *stickers <= 31
                     && room_actions & !0xf5 == 0
                     && (room_actions & 0xf0 == 0 || stickers & WIN != 0) =>
@@ -1139,6 +1151,9 @@ impl Game {
             _ => return None,
         };
         let mut game = Self::default();
+        if payload[0] == SAVE_VERSION {
+            game.garden = Garden::restore(payload[GARDEN_START..CRC_START].try_into().ok()?)?;
+        }
         if payload[0] >= 3 {
             for (pet, snapshot) in game
                 .pets
@@ -1230,6 +1245,7 @@ fn crc16(bytes: &[u8]) -> u16 {
 mod tests {
     use super::*;
     use tama_domain::ElapsedMillis;
+    use tama_domain::Growth;
     use InputEvent::*;
 
     fn inputs(game: &mut Game, events: &[InputEvent]) {
@@ -1414,16 +1430,71 @@ mod tests {
     }
 
     #[test]
-    fn preserves_populated_garden_fields_until_garden_is_available() {
-        for index in [GARDEN_START, METADATA_START + 1] {
-            let mut bytes = Game::default().snapshot();
-            bytes[index] = if index == METADATA_START + 1 { 3 } else { 1 };
-            assert!(!Game::unsupported_save_version(&bytes));
-            let crc = crc16(&bytes[..CRC_START]);
-            bytes[CRC_START..].copy_from_slice(&crc.to_le_bytes());
-            assert!(Game::unsupported_save_version(&bytes));
-            assert!(Game::restore(&bytes).is_none());
+    fn garden_checkpoint_restores_exact_age_and_rejects_out_of_range_values() {
+        let mut game = Game {
+            room: GARDEN,
+            ..Game::default()
+        };
+        game.furniture[0][0] = 1;
+        let empty = game.save_checkpoint();
+        assert_eq!(
+            Game::restore(&game.snapshot()).unwrap().garden.growth(),
+            [Growth::Empty; 2]
+        );
+
+        game.garden.tend(Plant::Flower);
+        game.garden.tend(Plant::Tree);
+        let planted = game.save_checkpoint();
+        assert_ne!(planted, empty);
+        game.garden.tend(Plant::Flower);
+        let watered = game.save_checkpoint();
+        assert_ne!(watered, planted);
+        game.input(Tick(ElapsedMillis::new(14_999)));
+        assert_eq!(game.save_checkpoint(), watered);
+
+        let snapshot = game.snapshot();
+
+        let mut reopened = Game::restore(&snapshot).unwrap();
+        assert_eq!(reopened.room, GARDEN);
+        assert_eq!(reopened.furniture[0], [1, 0, 0]);
+        assert_eq!(reopened.snapshot(), snapshot);
+        assert_eq!(reopened.garden.growth(), [Growth::Watered, Growth::Dry]);
+        reopened.input(Tick(ElapsedMillis::new(1)));
+        assert_eq!(reopened.garden.growth(), [Growth::Sprout, Growth::Dry]);
+        let sprout = reopened.save_checkpoint();
+        assert_ne!(sprout, watered);
+        reopened.input(Tick(ElapsedMillis::new(30_000)));
+        assert_eq!(reopened.garden.growth(), [Growth::Mature, Growth::Dry]);
+        assert_ne!(reopened.save_checkpoint(), sprout);
+
+        let mut invalid = snapshot;
+        invalid[GARDEN_START..GARDEN_START + 4].copy_from_slice(&45_003u32.to_le_bytes());
+        let crc = crc16(&invalid[..CRC_START]);
+        invalid[CRC_START..].copy_from_slice(&crc.to_le_bytes());
+        assert!(Game::restore(&invalid).is_none());
+        assert!(!Game::unsupported_save_version(&invalid));
+    }
+
+    #[test]
+    fn garden_growth_advances_after_leaving_the_garden() {
+        let mut game = Game::default();
+        for event in [
+            OpenRooms, RotateLeft, Confirm, Confirm, RotateLeft, RotateLeft, Confirm, Confirm,
+        ] {
+            game.input(event);
         }
+        assert_eq!(game.garden.growth(), [Growth::Dry, Growth::Empty]);
+        game.input(Confirm);
+        game.input(Tick(ElapsedMillis::new(14_999)));
+        assert_eq!(game.garden.growth(), [Growth::Watered, Growth::Empty]);
+
+        for event in [OpenRooms, RotateRight, Confirm, Tick(ElapsedMillis::new(1))] {
+            game.input(event);
+        }
+        assert_eq!(game.room, 0);
+        assert_eq!(game.garden.growth(), [Growth::Sprout, Growth::Empty]);
+        game.input(Tick(ElapsedMillis::new(30_000)));
+        assert_eq!(game.garden.growth(), [Growth::Mature, Growth::Empty]);
     }
 
     #[test]
@@ -1702,7 +1773,8 @@ mod tests {
     fn washing_and_room_selection_survive_reloading() {
         let mut game = Game::default();
         game.input(OpenRooms);
-        game.input(RotateLeft);
+        game.input(RotateRight);
+        game.input(RotateRight);
         game.input(Confirm);
         assert_eq!(game.room, BATH);
         assert_eq!(game.needs().cleanliness(), 80);

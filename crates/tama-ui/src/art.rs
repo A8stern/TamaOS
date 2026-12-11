@@ -1,9 +1,9 @@
 use crate::arcade::{self, Legacy};
 use crate::game::{
-    delivery_lane, recipe_ingredient, Game, Screen, HIDE_FOOD, PETS, PUFFED_CHEEKS, ROOMS,
+    delivery_lane, recipe_ingredient, Game, Screen, GARDEN, HIDE_FOOD, PETS, PUFFED_CHEEKS, ROOMS,
     SNAKE_SIDE,
 };
-use tama_domain::{CookingResult, Ingredient, Meal, STOVE_BURNS_MS, STOVE_READY_MS};
+use tama_domain::{CookingResult, Growth, Ingredient, Meal, STOVE_BURNS_MS, STOVE_READY_MS};
 
 mod doorstep;
 use doorstep::{draw_doorstep, draw_envelope, DOORSTEP_ENVELOPE};
@@ -112,6 +112,7 @@ pub struct VisualFrame {
     pose: HomePose,
     doorstep_envelope: bool,
     furniture: Layout,
+    garden: [Growth; 2],
 }
 
 impl VisualFrame {
@@ -140,13 +141,18 @@ impl VisualFrame {
             pose: HomePose::default(),
             doorstep_envelope: game.show_door_envelope(),
             furniture: [0; ITEMS.len()],
+            garden: [Growth::Empty; 2],
         };
         frame.screen = match game.screen {
-            Home | Camera | Actions(..) => {
+            Home | Camera | Actions(..) | Garden(_) => {
                 frame.pet = game.pet;
                 frame.room = game.room;
                 frame.pose = home_pose(game);
-                frame.furniture = game.furniture();
+                if frame.room == GARDEN {
+                    frame.garden = game.garden.growth();
+                } else {
+                    frame.furniture = game.furniture();
+                }
                 game.screen
             }
             Furniture(_) => {
@@ -280,7 +286,8 @@ impl VisualFrame {
             (Home | Actions(..), Home | Actions(..)) | (Camera, Camera)
                 if self.room == old.room
                     && self.pet == old.pet
-                    && self.furniture == old.furniture =>
+                    && self.furniture == old.furniture
+                    && self.garden == old.garden =>
             {
                 let pose = (self.pose != old.pose).then(|| {
                     let before = HomePose {
@@ -516,6 +523,7 @@ fn render<D: PixelOutput>(frame: &VisualFrame, out: &mut D) -> Result<(), D::Err
             | Screen::Guest(_)
             | Screen::Doorstep { .. }
             | Screen::Furniture(_)
+            | Screen::Garden(_)
     ) {
         out.fill(0, 0, WIDTH, HEIGHT, CREAM)?;
     }
@@ -544,9 +552,24 @@ fn render<D: PixelOutput>(frame: &VisualFrame, out: &mut D) -> Result<(), D::Err
                     ["УХОД", "ИГРЫ", "ФОТО", "МЕБ.", "КОМН.", "ДВЕРЬ"],
                     item,
                 )
+            } else if frame.room == GARDEN {
+                action_row(out, ["УХОД", "ИГРЫ", "ФОТО", "САД", "КОМН."], item)
             } else {
                 action_row(out, ["УХОД", "ИГРЫ", "ФОТО", "МЕБЕЛЬ", "КОМН."], item)
             }
+        }
+        Screen::Garden(item) => {
+            home(frame, out)?;
+            let hint = match frame.garden.get(usize::from(item)) {
+                Some(Growth::Empty) => "ПОСАДИТЬ",
+                Some(Growth::Dry) => "ПОЛИТЬ",
+                Some(Growth::Watered | Growth::Sprout) => "РАСТЁТ",
+                Some(Growth::Mature) => "ВЫРОСЛО",
+                None => "В САД",
+            };
+            let x = (WIDTH - hint.chars().count() as u16 * 6) / 2;
+            label(out, hint, x, 266, 1, PLUM)?;
+            action_row(out, ["ЦВЕТОК", "ДЕРЕВО", "НАЗАД"], item)
         }
         Screen::Doorstep {
             visitor,
@@ -913,7 +936,11 @@ fn room_background<D: PixelOutput>(out: &mut D, room: usize) -> Result<(), D::Er
 }
 
 fn home<D: PixelOutput>(frame: &VisualFrame, out: &mut D) -> Result<(), D::Error> {
-    room_background(out, frame.room)?;
+    if frame.room == GARDEN {
+        garden(out, frame.garden)?;
+    } else {
+        room_background(out, frame.room)?;
+    }
     let HomePose {
         motion,
         ambient,
@@ -926,8 +953,13 @@ fn home<D: PixelOutput>(frame: &VisualFrame, out: &mut D) -> Result<(), D::Error
     } else {
         emotion
     };
-    out.fill(68, 249, 112, 6, rgb(163, 104, 111))?;
-    out.fill(79, 255, 92, 3, rgb(175, 116, 119))?;
+    let (shadow, edge) = if frame.room == GARDEN {
+        (rgb(111, 153, 101), rgb(129, 165, 104))
+    } else {
+        (rgb(163, 104, 111), rgb(175, 116, 119))
+    };
+    out.fill(68, 249, 112, 6, shadow)?;
+    out.fill(79, 255, 92, 3, edge)?;
     if frame.pet == 0 {
         if emotion == HIDE_FOOD {
             let (x, y) =
@@ -970,7 +1002,7 @@ fn home<D: PixelOutput>(frame: &VisualFrame, out: &mut D) -> Result<(), D::Error
             ],
         )?;
         label(out, "?", 173, 79, 2, PLUM)?;
-    } else if ambient != 0 && ambient != THOUGHT_POSE {
+    } else if ambient != 0 && ambient != THOUGHT_POSE && frame.room != GARDEN {
         room_beat(out, frame.room, ambient)?;
     }
     if emotion == 7 {
@@ -1151,6 +1183,67 @@ fn room_beat<D: PixelOutput>(out: &mut D, room: usize, phase: u8) -> Result<(), 
             }
         }
     }
+}
+
+fn garden<D: PixelOutput>(out: &mut D, growth: [Growth; 2]) -> Result<(), D::Error> {
+    let sky = rgb(186, 218, 223);
+    let grass = rgb(177, 201, 140);
+    let foliage = rgb(79, 137, 91);
+    let leaf = rgb(119, 170, 95);
+    out.fill(0, 0, WIDTH, HEIGHT, sky)?;
+    paint(
+        out,
+        &[
+            (18, 30, 43, 13, PAPER),
+            (27, 24, 21, 8, PAPER),
+            (164, 47, 49, 11, PAPER),
+            (170, 40, 23, 8, PAPER),
+            (0, 117, 70, 29, MINT),
+            (155, 110, 85, 36, MINT),
+            (0, 143, WIDTH, HEIGHT - 143, grass),
+            (0, 148, WIDTH, 11, rgb(205, 176, 128)),
+            (0, 168, WIDTH, 5, rgb(205, 176, 128)),
+        ],
+    )?;
+    for x in (4..WIDTH - 7).step_by(19) {
+        out.fill(x, 142, 7, 37, rgb(218, 190, 145))?;
+    }
+    for (x, stage) in [30u16, 209].into_iter().zip(growth) {
+        let soil = if matches!(stage, Growth::Watered | Growth::Sprout) {
+            rgb(113, 79, 78)
+        } else {
+            BROWN
+        };
+        out.fill(x - 19, 232, 38, 17, soil)?;
+        out.fill(x - 14, 229, 28, 4, soil)?;
+        match stage {
+            Growth::Empty => {}
+            Growth::Dry | Growth::Watered => out.fill(x - 3, 235, 6, 4, PEACH)?,
+            Growth::Sprout => paint(out, &[(x - 2, 218, 4, 17, foliage), (x, 217, 8, 6, leaf)])?,
+            Growth::Mature if x == 30 => paint(
+                out,
+                &[
+                    (x - 2, 198, 4, 37, foliage),
+                    (x - 10, 218, 10, 6, leaf),
+                    (x, 211, 10, 6, leaf),
+                    (x - 11, 193, 22, 8, rgb(229, 126, 158)),
+                    (x - 4, 187, 8, 19, rgb(229, 126, 158)),
+                    (x - 3, 194, 6, 6, PAPER),
+                ],
+            )?,
+            Growth::Mature => paint(
+                out,
+                &[
+                    (x - 5, 192, 10, 43, BROWN),
+                    (x - 20, 188, 40, 19, foliage),
+                    (x - 16, 174, 32, 19, foliage),
+                    (x - 10, 166, 20, 15, leaf),
+                    (x + 5, 181, 9, 8, leaf),
+                ],
+            )?,
+        }
+    }
+    Ok(())
 }
 
 type Layer = (u16, u16, u16, u16, u16);
@@ -2601,6 +2694,94 @@ mod tests {
             .draw_region(&mut comparison.full, Region::FULL)
             .unwrap();
         assert_eq!(comparison.full.0[edge], PLUM);
+    }
+
+    #[test]
+    fn garden_render_changes_at_planting_watering_and_growth_boundaries() {
+        let mut game = Game::default();
+        let mut comparison = Comparison::new();
+        for event in [
+            OpenRooms, RotateLeft, Confirm, Confirm, RotateLeft, RotateLeft, Confirm,
+        ] {
+            game.input(event);
+            comparison.verify(&game);
+        }
+        for (start, select, sprout_at, mature_at) in [
+            (11, Confirm, 15_000, 45_000),
+            (190, RotateRight, 30_000, 90_000),
+        ] {
+            if select == RotateRight {
+                game.input(select);
+            }
+            comparison.verify(&game);
+            let plot = |image: &Image| {
+                (166..249)
+                    .flat_map(|row| {
+                        let offset = row * usize::from(WIDTH) + start;
+                        image.0[offset..offset + 39].iter().copied()
+                    })
+                    .collect::<Vec<_>>()
+            };
+            let mut last_plot = plot(&comparison.full);
+            for event in [
+                Confirm,
+                Confirm,
+                Tick(ElapsedMillis::new(sprout_at - 1)),
+                Tick(ElapsedMillis::new(1)),
+                Tick(ElapsedMillis::new(mature_at - sprout_at - 1)),
+                Tick(ElapsedMillis::new(1)),
+            ] {
+                game.input(event);
+                comparison.verify(&game);
+                let new_plot = plot(&comparison.full);
+                let should_change =
+                    matches!(event, Confirm) || event == Tick(ElapsedMillis::new(1));
+                assert_eq!(new_plot != last_plot, should_change);
+                last_plot = new_plot;
+            }
+        }
+        game.input(Back);
+        comparison.verify(&game);
+        game.input(OpenRooms);
+        game.input(RotateRight);
+        game.input(Confirm);
+        comparison.verify(&game);
+    }
+
+    #[test]
+    fn garden_growth_remains_visible_in_clean_camera_frames() {
+        let mut game = Game::default();
+        for event in [
+            OpenRooms,
+            RotateLeft,
+            Confirm,
+            Confirm,
+            RotateLeft,
+            RotateLeft,
+            Confirm,
+            Confirm,
+            Confirm,
+            Back,
+            Confirm,
+            RotateRight,
+            RotateRight,
+            Confirm,
+            Confirm,
+        ] {
+            game.input(event);
+        }
+        let mut comparison = Comparison::new();
+        comparison.verify(&game);
+        let before = comparison.previous.unwrap();
+        assert!(before.is_clean_photo());
+
+        game.input(Tick(ElapsedMillis::new(15_000)));
+        comparison.verify(&game);
+        let after = comparison.previous.unwrap();
+        assert!(after.is_clean_photo());
+        assert_eq!(before.garden, [Growth::Watered, Growth::Empty]);
+        assert_eq!(after.garden, [Growth::Sprout, Growth::Empty]);
+        assert_eq!(after.damage_since(Some(&before)), Some(Region::FULL));
     }
 
     #[test]

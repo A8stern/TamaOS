@@ -81,3 +81,14 @@ three catalog slots stores zero for absent or a one-based floor cell.
 Validate range and occupancy on load. A placement or removal updates the
 existing save checkpoint. Verify both axes, cancellation, room and resident
 switching, reload, legacy migration and incremental drawing on the host.
+
+### Ornamental garden clearance
+
+`aligned` via TamaOS Architecture and Rust Architect against the
+cooperative loop, portable game rules, existing pixel output and
+[ADR-0005](../../decisions/0005-expanded-save-journal.md). The domain owns
+two fixed plots, deterministic growth on elapsed ticks and validation of
+plot values. The UI owns input, scene rendering and the plot stages in
+the save checkpoint. The game snapshot codec uses the existing garden
+reservation. Verify exact growth boundaries, checkpoint writes, restart,
+legacy saves and full/partial rendering including camera mode.

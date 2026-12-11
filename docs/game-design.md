@@ -47,6 +47,11 @@ Open Furniture from the room actions and select a pouf, floor lamp, or side tabl
 
 Each indoor room has its own five-column, two-row floor grid shared by its residents. Each item occupies one cell and each room can hold one of each item. An occupied cell is marked in the editor and cannot be confirmed. Confirmed furniture stays in its room when you change residents or reopen a save.
 
+### Ornamental garden
+
+- Open the garden through Rooms, then select Garden in the room controls. Choose the flower or tree plot. Confirm once to plant and again to water. One watering starts the full growth cycle.
+- The flower sprouts after 15 seconds and blooms after 45 seconds. The tree sprouts after 30 seconds and matures after 90 seconds. Time advances in any room while the game is running. On restart, growth resumes from the last saved progress.
+
 ## Next-release creative brief
 
 The first playable MVP proved that TamaOS works. The next release improves that working experience by finishing animations for all six residents and refining the bedroom, kitchen, and bathroom around the existing care loop. Keep the cozy, absurd tone. Face, silhouette, and gesture carry humor and care cues in silence.

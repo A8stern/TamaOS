@@ -2,9 +2,11 @@
 #![forbid(unsafe_code)]
 
 mod cooking;
+mod garden;
 mod pet;
 
 pub use cooking::{cook, CookingResult, Ingredient, Meal, STOVE_BURNS_MS, STOVE_READY_MS};
+pub use garden::{Garden, Growth, Plant};
 pub use pet::PetState;
 
 /// Elapsed monotonic time supplied by the application loop.
