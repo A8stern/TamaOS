@@ -1,6 +1,7 @@
 # Name, Type, SubType, Offset, Size, Flags
 nvs,data,nvs,0x9000,0x6000,
 phy_init,data,phy,0xf000,0x1000,
-factory,app,factory,0x10000,0xfa0000,
+factory,app,factory,0x10000,0xe20000,
+tama_album,data,undefined,0xe30000,0x180000,
 tama_saves,data,undefined,0xfb0000,0x6000,
 tama_saves_v2,data,undefined,0xfb6000,0x6000,

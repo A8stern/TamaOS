@@ -15,6 +15,7 @@ const FURNITURE_BYTES: usize = FURNITURE_ROOMS * ITEMS.len();
 const GARDEN_START: usize = FURNITURE_START + FURNITURE_BYTES;
 const CRC_START: usize = GARDEN_START + 8;
 const SAVE_VERSION: u8 = 5;
+pub const ALBUM_CAPACITY: u8 = 3;
 pub const SAVE_LEN: usize = CRC_START + 2;
 const FURNITURE_CHECKPOINT_START: usize = PETS.len() * 3 + 5;
 pub const CHECKPOINT_LEN: usize = FURNITURE_CHECKPOINT_START + FURNITURE_BYTES;
@@ -66,7 +67,7 @@ pub(crate) enum Screen {
     Rooms(u8),
     PhotoMenu(u8),
     Camera,
-    Photo,
+    Album(u8),
     Furniture(Editor),
     Guest(u8),
     Doorstep {
@@ -139,6 +140,7 @@ pub struct Game {
     fed_full: u8,
     doorstep: Doorstep,
     save_warning: bool,
+    album_count: u8,
 }
 
 impl Default for Game {
@@ -160,6 +162,7 @@ impl Default for Game {
             fed_full: 0,
             doorstep: Doorstep::default(),
             save_warning: false,
+            album_count: 0,
         }
     }
 }
@@ -177,6 +180,22 @@ impl Game {
     /// Whether Confirm acts as the live camera shutter.
     pub fn in_camera(&self) -> bool {
         self.screen == Screen::Camera
+    }
+
+    /// Browsing position in newest-first order.
+    pub fn album_index(&self) -> Option<usize> {
+        match self.screen {
+            Screen::Album(index) => Some(usize::from(index)),
+            _ => None,
+        }
+    }
+
+    /// The active slot adapter supplies the length of its recovered album.
+    pub fn set_album_count(&mut self, count: u8) {
+        self.album_count = count.min(ALBUM_CAPACITY);
+        if let Screen::Album(index) = self.screen {
+            self.screen = Screen::Album(index.min(self.album_count.saturating_sub(1)));
+        }
     }
 
     /// Back stays in the bedroom while its invitation is visible.
@@ -238,7 +257,7 @@ impl Game {
             Screen::Rooms(_) => "rooms",
             Screen::PhotoMenu(_) => "photo menu",
             Screen::Camera => "camera",
-            Screen::Photo => "photo",
+            Screen::Album(_) => "album",
             Screen::Furniture(_) => "furniture",
             Screen::Guest(_) => "guest",
             Screen::Doorstep { .. } => "doorstep",
@@ -263,7 +282,13 @@ impl Game {
         use Screen::*;
         let door_action = self.screen == Home && self.door_ready();
         let back_at_envelope = event == Back && self.at_home() && self.show_door_envelope();
-        if matches!(self.screen, Camera | Photo) && !matches!(event, Tick(_) | Back) {
+        if let Album(index) = self.screen {
+            if matches!(event, RotateLeft | RotateRight) && self.album_count > 1 {
+                self.screen = Album(rotate(index, self.album_count, event));
+                return;
+            }
+        }
+        if matches!(self.screen, Camera | Album(_)) && !matches!(event, Tick(_) | Back) {
             return;
         }
         if let Tick(ms) = event {
@@ -339,7 +364,7 @@ impl Game {
             }
             (PhotoMenu(item), RotateLeft | RotateRight) => PhotoMenu(rotate(item, 2, event)),
             (PhotoMenu(0), Confirm) => Camera,
-            (PhotoMenu(_), Confirm) => Photo,
+            (PhotoMenu(_), Confirm) => Album(0),
             (
                 Doorstep {
                     visitor,

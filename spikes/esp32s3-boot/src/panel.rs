@@ -11,8 +11,8 @@ use tama_ui::{Region, VisualFrame};
 
 #[path = "stripe.rs"]
 mod stripe;
-pub use stripe::TransferStats;
-use stripe::{BUFFER_BYTES, Stripe, stripes};
+pub use stripe::{BUFFER_BYTES, BUFFER_ROWS, TransferStats};
+use stripe::{Stripe, stripes};
 
 #[derive(Clone, Copy)]
 pub enum Backlight {
@@ -50,6 +50,7 @@ pub const DISPLAY: PanelConfig = PanelConfig {
 pub enum PanelError {
     Spi(Error),
     CanvasSize,
+    Album(&'static str),
 }
 
 impl From<Error> for PanelError {
@@ -63,16 +64,20 @@ impl fmt::Display for PanelError {
         match self {
             Self::Spi(error) => write!(formatter, "SPI error: {error:?}"),
             Self::CanvasSize => formatter.write_str("display canvas size does not match the UI"),
+            Self::Album(error) => formatter.write_str(error),
         }
     }
 }
+
+#[repr(align(4))]
+struct Buffer([u8; BUFFER_BYTES]);
 
 pub struct Panel<'a> {
     spi: Spi<'a, Blocking>,
     select: Output<'a>,
     data_command: Output<'a>,
     config: PanelConfig,
-    buffer: [u8; BUFFER_BYTES],
+    buffer: Buffer,
 }
 
 impl<'a> Panel<'a> {
@@ -95,7 +100,7 @@ impl<'a> Panel<'a> {
             select,
             data_command,
             config,
-            buffer: [0; BUFFER_BYTES],
+            buffer: Buffer([0; BUFFER_BYTES]),
         };
         delay.delay_millis(10);
         reset.set_low();
@@ -123,6 +128,45 @@ impl<'a> Panel<'a> {
         )
     }
 
+    pub fn photo_scratch(&mut self) -> &mut [u8; BUFFER_BYTES] {
+        &mut self.buffer.0
+    }
+
+    pub fn encode_photo_stripe(&mut self, frame: &VisualFrame, region: Region) -> &mut [u8] {
+        let bytes = &mut self.buffer.0[..stripe::pixel_bytes(region)];
+        frame
+            .draw_region(&mut Stripe { region, bytes }, region)
+            .unwrap_or_else(|impossible| match impossible {});
+        for pixel in bytes.chunks_exact_mut(2) {
+            pixel.swap(0, 1);
+        }
+        bytes
+    }
+
+    pub fn draw_photo(
+        &mut self,
+        mut read: impl FnMut(usize, &mut [u8]) -> Result<(), &'static str>,
+    ) -> Result<(), PanelError> {
+        let mut offset = 0;
+        for region in stripes(Region::FULL) {
+            let bytes = &mut self.buffer.0[..stripe::pixel_bytes(region)];
+            read(offset, bytes).map_err(PanelError::Album)?;
+            offset += bytes.len();
+            for pixel in bytes.chunks_exact_mut(2) {
+                pixel.swap(0, 1);
+            }
+            write_window(
+                &mut self.spi,
+                &mut self.select,
+                &mut self.data_command,
+                self.config,
+                region,
+                bytes,
+            )?;
+        }
+        Ok(())
+    }
+
     pub fn draw_frame(
         &mut self,
         frame: &VisualFrame,
@@ -145,7 +189,7 @@ impl<'a> Panel<'a> {
             render(
                 &mut Stripe {
                     region: stripe,
-                    bytes: &mut self.buffer[..byte_len],
+                    bytes: &mut self.buffer.0[..byte_len],
                 },
                 stripe,
             )
@@ -157,7 +201,7 @@ impl<'a> Panel<'a> {
                 &mut self.data_command,
                 self.config,
                 stripe,
-                &self.buffer[..byte_len],
+                &self.buffer.0[..byte_len],
             )?;
             stats.record(stripe);
         }
@@ -173,7 +217,7 @@ impl<'a> Panel<'a> {
 
         for stripe in stripes(region) {
             let byte_len = stripe::pixel_bytes(stripe);
-            for pixel in self.buffer[..byte_len].chunks_exact_mut(2) {
+            for pixel in self.buffer.0[..byte_len].chunks_exact_mut(2) {
                 pixel.copy_from_slice(&[high, low]);
             }
             write_window(
@@ -182,7 +226,7 @@ impl<'a> Panel<'a> {
                 &mut self.data_command,
                 self.config,
                 stripe,
-                &self.buffer[..byte_len],
+                &self.buffer.0[..byte_len],
             )?;
             stats.record(stripe);
         }

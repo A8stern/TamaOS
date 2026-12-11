@@ -13,6 +13,7 @@ use minifb::{InputCallback, Key, Scale, Window, WindowOptions};
 use tama_domain::{ElapsedMillis, InputEvent};
 use tama_ui::{PixelOutput, VisualFrame, HEIGHT, WIDTH};
 
+mod album;
 mod menu;
 use menu::{Menu, Session};
 
@@ -50,6 +51,13 @@ impl InputCallback for Keyboard {
     }
 }
 
+fn rgb888(color: u16) -> u32 {
+    let r = u32::from((color >> 11) & 31) * 255 / 31;
+    let g = u32::from((color >> 5) & 63) * 255 / 63;
+    let b = u32::from(color & 31) * 255 / 31;
+    (r << 16) | (g << 8) | b
+}
+
 struct Frame(Vec<u32>);
 
 impl Frame {
@@ -62,15 +70,12 @@ impl PixelOutput for Frame {
     type Error = Infallible;
 
     fn fill(&mut self, x: u16, y: u16, w: u16, h: u16, color: u16) -> Result<(), Self::Error> {
-        let r = u32::from((color >> 11) & 31) * 255 / 31;
-        let g = u32::from((color >> 5) & 63) * 255 / 63;
-        let b = u32::from(color & 31) * 255 / 31;
+        let color = rgb888(color);
         let right = x.saturating_add(w).min(WIDTH);
         if x < right {
             for row in y..y.saturating_add(h).min(HEIGHT) {
                 let start = usize::from(row) * usize::from(WIDTH);
-                self.0[start + usize::from(x)..start + usize::from(right)]
-                    .fill((r << 16) | (g << 8) | b);
+                self.0[start + usize::from(x)..start + usize::from(right)].fill(color);
             }
         }
         Ok(())
@@ -98,7 +103,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     window.set_input_callback(Box::new(Keyboard(Rc::clone(&keys))));
     let mut frame = Frame::new();
     let mut presented = None;
-    let mut photo = None;
+    let mut photos = None;
+    let mut photo_displayed = None;
     let mut last_tick = Instant::now();
     let mut frames = 0;
 
@@ -123,17 +129,23 @@ fn main() -> Result<(), Box<dyn Error>> {
                 if smoke {
                     continue;
                 }
-                if let Some(play) = &session {
+                if let Some(play) = &mut session {
                     let was_camera = play.game.in_camera();
                     if let Some(shot) = VisualFrame::shutter(&play.game, event, presented) {
-                        photo = Some(shot);
+                        if let Err(error) = play.capture(&menu, &shot) {
+                            eprintln!("Photo capture failed: {error}");
+                            window.set_title("TamaOS — не удалось сохранить снимок");
+                        } else {
+                            window.set_title("TamaOS");
+                        }
                     }
                     match input_game(&mut session, &mut menu, event, now) {
                         Ok(true) => {
                             window.set_title("TamaOS");
                             menu_dirty = true;
                             presented = None;
-                            photo = None;
+                            photos = None;
+                            photo_displayed = None;
                         }
                         Ok(false) => {
                             if session.as_ref().is_some_and(|play| play.game.in_camera())
@@ -172,11 +184,38 @@ fn main() -> Result<(), Box<dyn Error>> {
             if let Err(error) = play.persist(&menu, now, false) {
                 eprintln!("Autosave failed: {error}");
             }
-            let visual = VisualFrame::for_display(&play.game, photo);
-            if let Some(damage) = visual.damage_since(presented.as_ref()) {
-                visual.draw_region(&mut frame, damage)?;
+            let shot = if play.game.album_index().is_some() {
+                let photos = photos.get_or_insert_with(|| match play.photos(&menu) {
+                    Ok(photos) => photos,
+                    Err(error) => {
+                        eprintln!("Photo album unavailable: {error}");
+                        Vec::new()
+                    }
+                });
+                play.game.set_album_count(photos.len() as u8);
+                play.game
+                    .album_index()
+                    .and_then(|index| photos.get(index).map(|shot| (index, shot)))
+            } else {
+                photos = None;
+                None
+            };
+            if let Some((index, shot)) = shot {
+                if photo_displayed != Some(index) {
+                    for (dst, color) in frame.0.iter_mut().zip(shot.pixels()) {
+                        *dst = rgb888(color);
+                    }
+                    photo_displayed = Some(index);
+                }
+                None
+            } else {
+                photo_displayed = None;
+                let visual = VisualFrame::capture(&play.game);
+                if let Some(damage) = visual.damage_since(presented.as_ref()) {
+                    visual.draw_region(&mut frame, damage)?;
+                }
+                Some(visual)
             }
-            Some(visual)
         } else {
             if menu_dirty {
                 menu.draw(&mut frame)?;
@@ -243,17 +282,21 @@ fn lock_save(path: &Path) -> io::Result<File> {
 }
 
 fn save(path: &Path, data: &[u8]) -> io::Result<()> {
+    let pending = path.with_extension(format!("{}.tmp", std::process::id()));
+    write_atomic(path, &pending, data)
+}
+
+fn write_atomic(path: &Path, pending: &Path, data: &[u8]) -> io::Result<()> {
     if let Some(parent) = path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
         fs::create_dir_all(parent)?;
     }
-    let pending = path.with_extension(format!("{}.tmp", std::process::id()));
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)
-        .open(&pending)?;
+        .open(pending)?;
     let result = file.write_all(data).and_then(|()| file.sync_all());
     drop(file);
-    let result = result.and_then(|()| fs::rename(&pending, path));
+    let result = result.and_then(|()| fs::rename(pending, path));
     if result.is_err() {
         let _ = fs::remove_file(pending);
     }

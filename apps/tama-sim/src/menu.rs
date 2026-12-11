@@ -11,20 +11,43 @@ use tama_ui::{
     SLOT_COUNT,
 };
 
-use crate::{save, SAVE_INTERVAL};
+use crate::{
+    album::{checksum, Album, Shot},
+    save, SAVE_INTERVAL,
+};
 
 pub(super) struct Session {
     pub game: Game,
     pub selection_saved: bool,
     slot: usize,
+    generation: u32,
     saved: Option<[u8; SAVE_LEN]>,
     attempted: [u8; CHECKPOINT_LEN],
     last_save: Instant,
 }
 
 impl Session {
+    pub fn photos(&self, menu: &Menu) -> io::Result<Vec<Shot>> {
+        menu.album.list(self.slot, self.generation)
+    }
+
+    pub fn capture(&mut self, menu: &Menu, frame: &tama_ui::VisualFrame) -> io::Result<()> {
+        if self.generation == 0 {
+            let generation = menu.album.next_generation(self.slot)?;
+            let snapshot = self.game.snapshot();
+            write_slot(&menu.paths[self.slot], generation, &snapshot)?;
+            self.saved = Some(snapshot);
+            self.generation = generation;
+        }
+        menu.album.capture(self.slot, self.generation, frame)
+    }
+
     fn new(save: LoadedSave, slot: usize, now: Instant, selection_saved: bool) -> Self {
-        let LoadedSave { mut game, current } = save;
+        let LoadedSave {
+            mut game,
+            current,
+            generation,
+        } = save;
         game.set_save_warning(!selection_saved);
         let saved = current.then(|| game.snapshot());
         let attempted = game.save_checkpoint();
@@ -32,6 +55,7 @@ impl Session {
             game,
             selection_saved,
             slot,
+            generation,
             saved,
             attempted,
             last_save: now,
@@ -50,7 +74,7 @@ impl Session {
         self.attempted = checkpoint;
         let snapshot = self.game.snapshot();
         if Some(snapshot) != self.saved {
-            save(&menu.paths[self.slot], &snapshot)?;
+            write_slot(&menu.paths[self.slot], self.generation, &snapshot)?;
             self.saved = Some(snapshot);
         }
         Ok(())
@@ -59,6 +83,7 @@ impl Session {
 
 pub(super) struct Menu {
     paths: [PathBuf; SLOT_COUNT],
+    album: Album,
     marker: PathBuf,
     slots: [Slot; SLOT_COUNT],
     preferred: usize,
@@ -76,6 +101,7 @@ impl Menu {
                 path.with_file_name("pet-2.save"),
                 path.with_file_name("pet-3.save"),
             ],
+            album: Album::new(path),
             marker: path.with_file_name("active-slot"),
             slots: [Slot::Empty; SLOT_COUNT],
             preferred: 0,
@@ -151,6 +177,7 @@ impl Menu {
             LoadedSave {
                 game,
                 current: true,
+                generation: 0,
             },
             now,
         )))
@@ -253,6 +280,22 @@ impl Menu {
 struct LoadedSave {
     game: Game,
     current: bool,
+    generation: u32,
+}
+
+const SLOT_WITH_ALBUM: &[u8; 4] = b"TSG1";
+
+fn write_slot(path: &Path, generation: u32, snapshot: &[u8; SAVE_LEN]) -> io::Result<()> {
+    if generation == 0 {
+        return save(path, snapshot);
+    }
+    let mut data = [0; SAVE_LEN + 12];
+    data[..4].copy_from_slice(SLOT_WITH_ALBUM);
+    data[4..8].copy_from_slice(&generation.to_le_bytes());
+    data[8..8 + SAVE_LEN].copy_from_slice(snapshot);
+    let digest = checksum(&data[..8 + SAVE_LEN]);
+    data[8 + SAVE_LEN..].copy_from_slice(&digest.to_le_bytes());
+    save(path, &data)
 }
 
 fn read_slot(path: &Path) -> (Slot, Option<LoadedSave>) {
@@ -263,16 +306,33 @@ fn read_slot(path: &Path) -> (Slot, Option<LoadedSave>) {
     };
     let mut data = Vec::new();
     if file.take(1025).read_to_end(&mut data).is_err() {
-        (Slot::Unavailable, None)
-    } else if let Some(game) = Game::restore(&data) {
+        return (Slot::Unavailable, None);
+    }
+    let (payload, generation) = if data.starts_with(SLOT_WITH_ALBUM) {
+        if data.len() < 12 || data.len() > 1024 {
+            return (Slot::Corrupt, None);
+        }
+        let body = data.len() - 4;
+        if data[body..] != checksum(&data[..body]).to_le_bytes() {
+            return (Slot::Corrupt, None);
+        }
+        (
+            &data[8..body],
+            u32::from_le_bytes(data[4..8].try_into().unwrap()),
+        )
+    } else {
+        (data.as_slice(), 0)
+    };
+    if let Some(game) = Game::restore(payload) {
         (
             Slot::Ready,
             Some(LoadedSave {
                 game,
-                current: data.len() == SAVE_LEN,
+                generation,
+                current: payload.len() == SAVE_LEN,
             }),
         )
-    } else if data.len() <= 1024 && Game::unsupported_save_version(&data) {
+    } else if payload.len() <= 1024 && Game::unsupported_save_version(payload) {
         (Slot::Unsupported, None)
     } else {
         (Slot::Corrupt, None)
@@ -566,6 +626,104 @@ mod tests {
             game.input(event);
         }
         assert_eq!(game.active_room(), 0);
+    }
+
+    #[test]
+    fn album_restores_exact_shots_newest_first_and_enforces_capacity_per_slot() {
+        with_save_path("album", |path| {
+            let now = Instant::now();
+            let mut menu = Menu::new(path, true);
+            let mut session = menu.start(0, 0, now).unwrap().unwrap();
+            assert!(session.photos(&menu).unwrap().is_empty());
+            for event in [Confirm, RotateRight, RotateRight, Confirm, Confirm] {
+                session.game.input(event);
+            }
+            let mut expected = Vec::new();
+            for elapsed in [0, 3_000, 1_500] {
+                session.game.input(Tick(ElapsedMillis::new(elapsed)));
+                let presented = tama_ui::VisualFrame::capture(&session.game);
+                let shot =
+                    tama_ui::VisualFrame::shutter(&session.game, Confirm, Some(presented)).unwrap();
+                let mut image = crate::Frame::new();
+                presented
+                    .draw_region(&mut image, tama_ui::Region::FULL)
+                    .unwrap();
+                session.capture(&menu, &shot).unwrap();
+                assert!(!expected.contains(&image.0));
+                expected.insert(0, image.0);
+            }
+            let latest = tama_ui::VisualFrame::capture(&session.game);
+            assert_eq!(
+                session.capture(&menu, &latest).unwrap_err().kind(),
+                io::ErrorKind::StorageFull
+            );
+            assert!(menu
+                .start(1, 1, now)
+                .unwrap()
+                .unwrap()
+                .photos(&menu)
+                .unwrap()
+                .is_empty());
+
+            assert!(session.game.select_resident(1));
+            session.persist(&menu, now, true).unwrap();
+            let mut reopened = Menu::new(path, true);
+            let old = reopened.resume(0, now).unwrap().unwrap();
+            assert_eq!(old.game.active_resident(), 1);
+            let actual: Vec<Vec<_>> = old
+                .photos(&reopened)
+                .unwrap()
+                .iter()
+                .map(|shot| shot.pixels().map(crate::rgb888).collect())
+                .collect();
+            assert_eq!(actual, expected);
+
+            let mut replacement = reopened.start(0, 2, now).unwrap().unwrap();
+            assert!(replacement.photos(&reopened).unwrap().is_empty());
+            replacement.capture(&reopened, &latest).unwrap();
+            assert_eq!(replacement.photos(&reopened).unwrap().len(), 1);
+            fs::remove_file(path).unwrap();
+            let new_session = reopened.start(0, 3, now).unwrap().unwrap();
+            assert!(new_session.photos(&reopened).unwrap().is_empty());
+        });
+    }
+
+    #[test]
+    fn album_recovers_after_interrupted_write_and_retries_without_losing_existing_photos() {
+        with_save_path("album-interruption", |path| {
+            let now = Instant::now();
+            save(path, &Game::default().snapshot()).unwrap();
+            let menu = Menu::new(path, true);
+            let mut session = menu.resume_on_boot(now).unwrap();
+            let frame = tama_ui::VisualFrame::capture(&session.game);
+            session.capture(&menu, &frame).unwrap();
+            let photos = path.with_file_name("photos");
+            // A crash leaves a partly written temporary file before the atomic rename.
+            let pending = photos.join("pending");
+            fs::write(&pending, b"TPH1").unwrap();
+            let reopened = Menu::new(path, true);
+            let mut session = reopened.resume_on_boot(now).unwrap();
+            assert_eq!(session.photos(&reopened).unwrap().len(), 1);
+            session.capture(&reopened, &frame).unwrap();
+            assert!(!pending.exists());
+            assert_eq!(session.photos(&reopened).unwrap().len(), 2);
+
+            let retry_blocker = pending;
+            fs::create_dir(&retry_blocker).unwrap();
+            assert!(session.capture(&reopened, &frame).is_err());
+            let reopened = Menu::new(path, true);
+            let mut session = reopened.resume_on_boot(now).unwrap();
+            assert_eq!(session.photos(&reopened).unwrap().len(), 2);
+            fs::remove_dir(retry_blocker).unwrap();
+            session.capture(&reopened, &frame).unwrap();
+            assert_eq!(session.photos(&reopened).unwrap().len(), 3);
+
+            // A truncated committed-path record is skipped and its position is reusable.
+            fs::write(photos.join("1-1.photo"), b"TPH1").unwrap();
+            assert_eq!(session.photos(&reopened).unwrap().len(), 2);
+            session.capture(&reopened, &frame).unwrap();
+            assert_eq!(session.photos(&reopened).unwrap().len(), 3);
+        });
     }
 
     #[test]

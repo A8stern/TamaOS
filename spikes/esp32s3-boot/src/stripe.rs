@@ -1,7 +1,7 @@
 use core::convert::Infallible;
 use tama_ui::{PixelOutput, Region, WIDTH};
 
-const BUFFER_ROWS: u16 = 8;
+pub const BUFFER_ROWS: u16 = 8;
 pub const BUFFER_BYTES: usize = WIDTH as usize * BUFFER_ROWS as usize * 2;
 
 pub fn stripes(region: Region) -> impl Iterator<Item = Region> {

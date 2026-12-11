@@ -20,3 +20,7 @@ Run `make test PROJECT=simulator` for the focused host suite or `make ci` for th
 ## Camera
 
 Open Photo from the room controls and choose Camera. The room and resident keep moving. Press Enter to capture the displayed image and Back to return to the room. Choose Latest Shot in the Photo menu to view the latest shot from the active session. On ESP32-S3, use the encoder's Confirm and the Back button.
+
+## Camera
+
+Open Photo from the room controls and choose Camera. The room and resident keep moving. Press Enter to capture the displayed image and Back to return to the room. Choose Album in the Photo menu to see the active save's shots newest first. Turn the encoder or use the arrow keys to browse. An album holds three photos and keeps them when full. When replacing or deleting a save, its previous photos are no longer available. On ESP32-S3 a shutter commits in the background between gameplay iterations, so wait for the current capture to commit before taking another.
