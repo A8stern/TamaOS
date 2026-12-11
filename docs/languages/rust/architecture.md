@@ -54,3 +54,13 @@ The approved Mac-first slice adds `tama-ui` for deterministic navigation, mini-g
 ### Single-save device persistence clearance
 
 `aligned` via `$tamaos-architecture` and `$tamaos-rust-architect` against [ADR-0001](../../decisions/0001-esp32s3-runtime-and-persistence.md). The firmware composition root calls the storage adapter at bounded checkpoints. The adapter owns partition bounds, record ordering, and explicit error handling, and exposes a flash seam for host recovery tests. The portable game retains its versioned snapshot and gains no ESP dependency. Verify interrupted-update recovery, write bounds, snapshot compatibility, and the ESP32-S3 build.
+
+### Venus Run clearance
+
+`aligned` via `$tamaos-architecture` and `$tamaos-rust-architect` against
+[ADR-0003](../../decisions/0003-venus-run-main-firmware.md). Venus Run owns
+GitHub reads, temporary downloads, serial discovery and child processes in a
+host-only app. Use one background flash operation to keep the window responsive.
+The install command packages the separate simulator and pinned flashing tool.
+Review exact-SHA and digest validation, explicit port selection, save partition
+compatibility, error reporting, and host and hardware evidence.
