@@ -51,6 +51,11 @@ preserved on load. The garden room uses ID 3 when garden lands. The game
 codec owns snapshot validation, and each storage adapter keeps its own
 checkpoint and write policy. Album images have a separate storage policy.
 
+The garden stores the flower plot first and the tree plot second. Each
+plot uses a little-endian 32-bit value. Zero means empty and one means
+planted and dry. Watered plots store two plus elapsed milliseconds. The
+decoder rejects elapsed values past the plot's maturity time.
+
 TAM-63 saves planting, watering and visible growth-stage transitions
 through the existing checkpoints. Each save stores the full elapsed
 remainder for both plots. On sudden power loss, progress since the last

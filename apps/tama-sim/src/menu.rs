@@ -388,6 +388,44 @@ mod tests {
     }
 
     #[test]
+    fn reopens_a_garden_slot_at_its_last_saved_growth_millisecond() {
+        with_save_path("garden-reopen", |path| {
+            save(path, &Game::default().snapshot()).unwrap();
+            let now = Instant::now();
+            let menu = Menu::new(path, true);
+            let mut session = menu.resume_on_boot(now).unwrap();
+            for event in [
+                OpenRooms, RotateLeft, Confirm, Confirm, RotateLeft, RotateLeft, Confirm, Confirm,
+                Confirm,
+            ] {
+                session.game.input(event);
+            }
+            assert_eq!(session.game.screen_name(), "garden");
+            session.persist(&menu, now, false).unwrap();
+            let watered = fs::read(path).unwrap();
+
+            session.game.input(Tick(ElapsedMillis::new(14_999)));
+            session.persist(&menu, now, false).unwrap();
+            assert_eq!(fs::read(path).unwrap(), watered);
+            session.persist(&menu, now, true).unwrap();
+            let saved = fs::read(path).unwrap();
+            assert_ne!(saved, watered);
+            let checkpoint = session.game.save_checkpoint();
+
+            let reopened_at = now + SAVE_INTERVAL * 2;
+            let menu = Menu::new(path, true);
+            let mut reopened = menu.resume_on_boot(reopened_at).unwrap();
+            assert_eq!(reopened.game.active_room(), 3);
+            assert_eq!(reopened.game.snapshot().as_slice(), saved);
+            assert_eq!(reopened.game.save_checkpoint(), checkpoint);
+            reopened.game.input(Tick(ElapsedMillis::new(1)));
+            assert_ne!(reopened.game.save_checkpoint(), checkpoint);
+            reopened.persist(&menu, reopened_at, false).unwrap();
+            assert_ne!(fs::read(path).unwrap(), saved);
+        });
+    }
+
+    #[test]
     fn release_journey_continues_from_the_saved_checkpoint_after_restart() {
         with_save_path("core-journey", |path| {
             let mut menu = Menu::new(path, true);
@@ -620,6 +658,7 @@ mod tests {
             Confirm,
             Tick(ElapsedMillis::new(610_000)),
             OpenRooms,
+            RotateRight,
             RotateRight,
             Confirm,
         ] {

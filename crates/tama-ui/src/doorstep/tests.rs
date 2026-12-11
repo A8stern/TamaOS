@@ -23,7 +23,7 @@ fn wash(game: &mut Game) {
 }
 
 fn bedroom(game: &mut Game) {
-    input(game, &[OpenRooms, RotateRight, Confirm]);
+    input(game, &[OpenRooms, RotateRight, RotateRight, Confirm]);
     assert_eq!(game.active_room(), 0);
 }
 
