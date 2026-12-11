@@ -1,6 +1,6 @@
-## Linear issue
+## Gleb Task Tracker task
 
-<!-- Link the owning TAM-* issue. The PR title should start with the same identifier. -->
+<!-- Add Gleb Task Tracker: TAM-<number>. Start the PR title with that ID and record the PR URL on the local task. -->
 
 ## Outcome
 

@@ -9,7 +9,7 @@
 
 ## Repository changes
 
-- Start from an up-to-date `main` and the owning Linear issue. Use the short-lived branch `tamaos/<LINEAR-ID>` and commit subjects `<LINEAR-ID>: <imperative summary>`.
+- Start from an up-to-date `main` and the owning Gleb Task Tracker task. Follow the [delivery conventions](../../../../docs/development-process.md#3-github-flow) for task IDs in branches, commits, and pull requests.
 - Perform branch, commit, ref, pull-request, review, and merge mutations through GitHub MCP. Do not invoke terminal `git`, `gh`, or equivalent mutation commands; if MCP cannot perform the operation, report the blocker.
 - Preserve the root `make` interface. Extend a project `.harness` adapter instead of teaching the root runner a language.
 - Add a focused regression check for non-trivial harness logic.
@@ -18,9 +18,9 @@
 
 ## External state
 
-Linear writes, GitHub settings, pushes, merges, releases, deployments, credentials, and other external mutations require authority from the current task. Read-only inspection does not imply permission to change them. The repository workflow authorizes routine creation and status maintenance of the owning Linear issue when the user's request creates executable project work.
+Tracker writes, GitHub settings, pushes, merges, releases, deployments, credentials, and other external mutations require authority from the current task. Read-only inspection does not imply permission to change them. The repository workflow authorizes routine creation and status maintenance of the owning local task when the user's request creates executable project work.
 
-Verify external state after mutation. Record stable policy in repository documentation and temporary execution evidence in the issue or pull request.
+Verify external state after mutation. Record stable policy in repository documentation and temporary execution evidence in the local task or pull request.
 
 ## Knowledge maintenance
 

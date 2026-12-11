@@ -29,7 +29,7 @@ Agents must perform Git and GitHub operations through the available GitHub MCP t
 
 Harness scripts and hooks may run read-only local Git commands internally when they need the current commit identity or diff metadata for verification. That internal inspection does not authorize an agent to mutate Git state through the shell. If GitHub MCP is unavailable or cannot represent a required operation, stop and report the blocker instead of falling back to a terminal Git mutation.
 
-For the agent MCP path, run the relevant harness checks on the prepared content, then use GitHub MCP to create a commit object without attaching a ref. The three reviewers inspect that exact provider SHA. Only after every lane passes may the agent create or update `tamaos/<LINEAR-ID>` to that SHA. GitHub's required CI is the authoritative build check for the published provider tree. `make prepush` validates a local `HEAD` and therefore applies only to the approved local Git push path, not to an MCP-created remote commit.
+For the agent MCP path, run the relevant harness checks on the prepared content, then use GitHub MCP to create a commit object without attaching a ref. The three reviewers inspect that exact provider SHA. Only after every lane passes may the agent create or update the [task branch](../docs/development-process.md#branch-and-review-conventions) to that SHA. GitHub's required CI is the authoritative build check for the published provider tree. `make prepush` validates a local `HEAD` and therefore applies only to the approved local Git push path, not to an MCP-created remote commit.
 
 ## From local checks to main
 

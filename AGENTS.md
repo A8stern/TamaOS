@@ -6,7 +6,7 @@ TamaOS is a desktop virtual-pet and mini-console built on an ESP32-S3-DevKitC-1 
 
 ## Context routing
 
-- Use `$tamaos-task-strategist` before implementation when a request is new, ambiguous, multi-domain, or needs ownership and sequencing decisions. Its final artifact is a created or updated Linear issue in the correct project queue. Skip it for an already narrow task with an obvious owner, but still ensure that executable work has a Linear issue before creating a branch.
+- Use `$tamaos-task-strategist` before implementation when a request is new, ambiguous, multi-domain, or needs ownership and sequencing decisions. Its final artifact is a created or updated Gleb Task Tracker task in the correct TamaOS (`TAM`) area. Skip it for an already narrow task with an obvious owner, but still ensure that executable work has a local tracker task before creating a branch.
 - Route every new implementation capability through `$tamaos-architecture` before coding. It must obtain `aligned` clearance from each affected language architect; any new or conflicting architecture decision stops for user approval and documentation. There is no generic language-architecture fallback.
 - Use `$tamaos-engineer` for repository structure, harness, CI, GitHub workflow, toolchains, architecture process, or engineering reliability.
 - Use `$tamaos-hardware-engineer` for components, datasheets, power, signals, GPIO selection, wiring, measurements, and physical bring-up.
@@ -33,15 +33,15 @@ TamaOS is a desktop virtual-pet and mini-console built on an ESP32-S3-DevKitC-1 
 
 ## Change workflow
 
-1. For unclear or multi-domain work, use `$tamaos-task-strategist` to establish the execution route and persist it as a Linear issue.
-2. Confirm the Linear issue's acceptance criteria, unknowns, project queue, dependencies, and architecture state.
+1. For unclear or multi-domain work, use `$tamaos-task-strategist` to establish the execution route and persist it in Gleb Task Tracker.
+2. Confirm the local task's acceptance criteria, unknowns, area, dependencies, and architecture state.
 3. For new implementation capability, obtain architecture clearance before coding; stop for the user's decision when architecture is new or conflicting.
 4. Inspect existing code and decisions before proposing a new abstraction.
 5. Make one coherent change at a time.
 6. Run the relevant harness commands documented in `docs/development-process.md`.
-7. Through GitHub MCP, create an unreferenced commit from the current remote `main` with subject `<LINEAR-ID>: <imperative summary>`. Complete the three-lane review for that exact provider SHA, then create or update the short-lived branch `tamaos/<LINEAR-ID>`. Do not publish an unreviewed commit by attaching a ref.
+7. Through GitHub MCP, create an unreferenced commit from the current remote `main` with subject `<TASK-ID>: <imperative summary>`. Complete the three-lane review for that exact provider SHA, then create or update the short-lived task branch defined in the delivery workflow. Do not publish an unreviewed commit by attaching a ref.
 8. For every completed change, including a one-line or documentation-only change, publish through GitHub MCP and open or update a pull request to `main`. Once required checks and reviews pass, squash-merge through GitHub MCP and verify that remote `main` includes the change. During the solo-maintainer phase, finish this in the same task whenever GitHub permits it. See [the delivery workflow](docs/development-process.md#3-github-flow).
-9. Move the Linear issue to `Done` only after the pull request is merged to `main`; report the issue, pull request, merge result, host/hardware evidence, and remaining work.
+9. Move the local task to `Done` only after the pull request is merged to `main`; report the task ID, pull request, merge result, host/hardware evidence, and remaining work.
 
 ## Architecture boundaries
 
@@ -75,6 +75,6 @@ One agent owns integration. Parallel agents must not edit the same files.
 
 - Stable project truth belongs in the repository, not only in chat.
 - Architectural decisions go in `docs/decisions/` once a choice is made and has meaningful trade-offs.
-- Scope, acceptance criteria, dependencies, and temporary task status belong in Linear. Pull requests hold implementation discussion and verification evidence.
-- Write all new repository documentation, Linear content, branch names, commit subjects, and pull-request content in English. Existing non-English documents may be translated in separate scoped tasks.
+- Scope, acceptance criteria, dependencies, and temporary task status belong in Gleb Task Tracker. Pull requests hold implementation discussion and verification evidence.
+- Write all new repository documentation, tracker content, branch names, commit subjects, and pull-request content in English. Existing non-English documents may be translated in separate scoped tasks.
 - Update documentation in the same change that invalidates it.
