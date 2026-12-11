@@ -2,21 +2,24 @@ use esp_bootloader_esp_idf::partitions::{PARTITION_TABLE_MAX_LEN, read_partition
 use esp_storage::FlashStorage;
 use tama_ui::{Game, SAVE_LEN, SLOT_COUNT, SlotStatus};
 
-use crate::save_record::{self, BODY, COMMITTED, PAGES_PER_SECTOR, Record, SIZE, SectorScan};
+use crate::save_record::{self, BODY, COMMITTED, Record, SIZE, SectorScan, Snapshot};
 
-const BASE: u32 = 0xfb0000;
+const LEGACY_BASE: u32 = 0xfb0000;
 const SECTOR: u32 = FlashStorage::SECTOR_SIZE;
+const PARTITION_LEN: u32 = SECTOR * (2 * SLOT_COUNT) as u32;
+const BASE: u32 = LEGACY_BASE + PARTITION_LEN;
+const END: u32 = BASE + PARTITION_LEN;
 const _: () = assert!(SECTOR as usize == save_record::SECTOR_BYTES);
-const END: u32 = BASE + SECTOR * (2 * SLOT_COUNT) as u32;
-const _: () = assert!(SAVE_LEN == save_record::PAYLOAD);
+const _: () = assert!(SAVE_LEN <= save_record::PAYLOAD);
 
 #[repr(align(4))]
-struct Aligned<const N: usize>([u8; N]);
+struct Aligned<T>(T);
 
 #[derive(Clone, Copy)]
 struct Slot {
     status: SlotStatus,
-    newest: Option<(u32, Record)>,
+    newest: Option<Record>,
+    active_bank: Option<usize>,
     next_page: [usize; 2],
 }
 
@@ -24,69 +27,86 @@ impl Slot {
     const UNAVAILABLE: Self = Self {
         status: SlotStatus::Unavailable,
         newest: None,
+        active_bank: None,
         next_page: [0; 2],
     };
 
     fn recover(flash: &mut FlashStorage<'_>, slot: usize) -> Self {
-        let (Some(first), Some(second)) = (
-            scan_sector(flash, address(slot, 0), slot as u8),
-            scan_sector(flash, address(slot, 1), slot as u8),
-        ) else {
-            return Self::UNAVAILABLE;
-        };
-        let scans = [first, second];
-        let newest = save_record::latest(&scans)
-            .map(|(bank, index, record)| (address(slot, bank) + (index * SIZE) as u32, record));
-        let next_page = scans.map(|scan| scan.next_page);
-        let status = Self::record_status(newest, next_page == [0; 2]);
-        Self {
-            newest,
-            status,
-            next_page,
-        }
+        Self::scan(flash, slot).unwrap_or(Self::UNAVAILABLE)
     }
 
-    fn record_status(newest: Option<(u32, Record)>, erased: bool) -> SlotStatus {
+    fn scan(flash: &mut FlashStorage<'_>, slot: usize) -> Option<Self> {
+        let current = scan_slot(flash, BASE, slot, save_record::decode)?;
+        let save_record::RecoveredSlot {
+            newest,
+            active_bank,
+            next_page,
+            erased,
+        } = save_record::recover_slot(current, || {
+            scan_slot(flash, LEGACY_BASE, slot, save_record::decode_legacy)
+        })?;
+        Some(Self {
+            newest,
+            active_bank,
+            status: Self::record_status(newest, erased),
+            next_page,
+        })
+    }
+
+    fn record_status(newest: Option<Record>, erased: bool) -> SlotStatus {
         match newest {
-            Some((
-                _,
-                Record {
-                    snapshot: Some(bytes),
-                    ..
-                },
-            )) if Game::restore(&bytes).is_some() => SlotStatus::Ready,
-            Some((
-                _,
-                Record {
-                    snapshot: Some(bytes),
-                    ..
-                },
-            )) if Game::unsupported_save_version(&bytes) => SlotStatus::Unsupported,
-            Some((_, Record { snapshot: None, .. })) => SlotStatus::Empty,
+            Some(Record {
+                snapshot: Some(snapshot),
+                ..
+            }) if Game::restore(snapshot.bytes()).is_some() => SlotStatus::Ready,
+            Some(Record {
+                snapshot: Some(snapshot),
+                ..
+            }) if Game::unsupported_save_version(snapshot.bytes()) => SlotStatus::Unsupported,
+            Some(Record { snapshot: None, .. }) => SlotStatus::Empty,
             None if erased => SlotStatus::Empty,
             _ => SlotStatus::Corrupt,
         }
     }
 
     fn sequence(self) -> u32 {
-        self.newest.map_or(0, |(_, record)| record.sequence)
+        self.newest.map_or(0, |record| record.sequence)
     }
 }
 
-const fn address(slot: usize, copy: usize) -> u32 {
-    BASE + (slot as u32 * 2 + copy as u32) * SECTOR
+const fn address(base: u32, slot: usize, copy: usize) -> u32 {
+    base + (slot as u32 * 2 + copy as u32) * SECTOR
 }
 
-fn scan_sector(flash: &mut FlashStorage<'_>, base: u32, slot: u8) -> Option<SectorScan> {
+fn scan_slot<const N: usize>(
+    flash: &mut FlashStorage<'_>,
+    base: u32,
+    slot: usize,
+    decode: fn(&[u8; N], u8) -> Option<Record>,
+) -> Option<[SectorScan; 2]> {
+    Some([
+        scan_sector(flash, address(base, slot, 0), slot as u8, decode)?,
+        scan_sector(flash, address(base, slot, 1), slot as u8, decode)?,
+    ])
+}
+
+fn scan_sector<const N: usize>(
+    flash: &mut FlashStorage<'_>,
+    base: u32,
+    slot: u8,
+    decode: fn(&[u8; N], u8) -> Option<Record>,
+) -> Option<SectorScan> {
     const BATCH: usize = 8;
-    let mut buffer = Aligned([0; SIZE * BATCH]);
+    let mut buffer = Aligned([[0; N]; BATCH]);
+    let pages = SECTOR as usize / N;
     let mut scan = SectorScan::default();
-    for start in (0..PAGES_PER_SECTOR).step_by(BATCH) {
-        let count = (PAGES_PER_SECTOR - start).min(BATCH);
-        let bytes = &mut buffer.0[..count * SIZE];
-        flash.read_nor(base + (start * SIZE) as u32, bytes).ok()?;
-        for (index, record) in bytes.as_chunks::<SIZE>().0.iter().enumerate() {
-            scan.observe(start + index, record, slot);
+    for start in (0..pages).step_by(BATCH) {
+        let records = &mut buffer.0[..(pages - start).min(BATCH)];
+        flash
+            .read_nor(base + (start * N) as u32, records.as_flattened_mut())
+            .ok()?;
+        for (index, record) in records.iter().enumerate() {
+            scan.observe(start + index, record, slot, decode);
         }
     }
     Some(scan)
@@ -101,21 +121,34 @@ impl<'d> Store<'d> {
     pub fn new(mut flash: FlashStorage<'d>) -> Option<Self> {
         let mut buffer = Aligned([0; PARTITION_TABLE_MAX_LEN]);
         let table = read_partition_table(&mut flash, &mut buffer.0).ok()?;
-        let mut matches = 0;
+        let mut legacy_matches = 0;
+        let mut current_matches = 0;
         for entry in table.iter() {
-            if entry.label().starts_with(b"tama_saves\0")
-                && entry.raw_type() == 1
+            let save_partition = entry.raw_type() == 1
                 && entry.raw_subtype() == 0x06
-                && entry.offset() == BASE
-                && entry.len() == END - BASE
-                && entry.flags() == 0
+                && entry.len() == PARTITION_LEN
+                && entry.flags() == 0;
+            if save_partition
+                && entry.offset() == LEGACY_BASE
+                && entry.label().starts_with(b"tama_saves\0")
             {
-                matches += 1;
-            } else if entry.offset() < END && BASE < entry.offset().checked_add(entry.len())? {
+                legacy_matches += 1;
+            } else if save_partition
+                && entry.offset() == BASE
+                && entry.label().starts_with(b"tama_saves_v2\0")
+            {
+                current_matches += 1;
+            } else if entry.offset() < END
+                && LEGACY_BASE < entry.offset().checked_add(entry.len())?
+            {
                 return None;
             }
         }
-        if matches != 1 || flash.capacity() < END as usize || esp_storage::flash_encryption() {
+        if legacy_matches != 1
+            || current_matches != 1
+            || flash.capacity() < END as usize
+            || esp_storage::flash_encryption()
+        {
             return None;
         }
         let slots = core::array::from_fn(|slot| Slot::recover(&mut flash, slot));
@@ -127,18 +160,16 @@ impl<'d> Store<'d> {
     }
 
     pub fn preferred(&self) -> usize {
-        self.slots
-            .iter()
-            .enumerate()
-            .filter(|(_, slot)| slot.status == SlotStatus::Ready)
-            .max_by_key(|(_, slot)| slot.sequence())
-            .map_or(0, |(index, _)| index)
+        save_record::preferred_slot(self.slots.iter().map(|slot| {
+            (slot.status == SlotStatus::Ready)
+                .then(|| (slot.active_bank.is_some(), slot.sequence()))
+        }))
     }
 
-    pub fn snapshot(&self, slot: usize) -> Option<[u8; SAVE_LEN]> {
+    pub fn snapshot(&self, slot: usize) -> Option<&[u8]> {
         let slot = self.slots.get(slot)?;
         if slot.status == SlotStatus::Ready {
-            slot.newest.and_then(|(_, record)| record.snapshot)
+            Some(slot.newest.as_ref()?.snapshot.as_ref()?.bytes())
         } else {
             None
         }
@@ -156,28 +187,31 @@ impl<'d> Store<'d> {
         let sequence = self
             .slots
             .iter()
+            .filter(|slot| slot.active_bank.is_some())
             .map(|slot| slot.sequence())
             .max()
             .unwrap_or(0)
             .checked_add(1)
             .ok_or("save sequence exhausted")?;
+        let snapshot = match snapshot {
+            Some(bytes) => Some(Snapshot::new(&bytes).ok_or("invalid snapshot length")?),
+            None => None,
+        };
         let record = Record { sequence, snapshot };
-        let active = state
-            .newest
-            .map(|(offset, _)| usize::from(offset >= address(slot, 1)));
-        let (bank, index, full) = save_record::write_plan(active, state.next_page);
-        let base = address(slot, bank);
+        let (bank, index, full) = save_record::write_plan(state.active_bank, state.next_page);
+        let base = address(BASE, slot, bank);
         let offset = base + (index * SIZE) as u32;
         let result = self.write_record(base, offset, full, record, slot as u8);
         if result.is_ok() {
             let state = &mut self.slots[slot];
             state.next_page[bank] = index + 1;
-            state.newest = Some((offset, record));
+            state.newest = Some(record);
+            state.active_bank = Some(bank);
             state.status = Slot::record_status(state.newest, false);
             return Ok(());
         }
         self.slots[slot] = Slot::recover(&mut self.flash, slot);
-        if self.slots[slot].newest == Some((offset, record)) {
+        if self.slots[slot].active_bank == Some(bank) && self.slots[slot].newest == Some(record) {
             return Ok(());
         }
         result

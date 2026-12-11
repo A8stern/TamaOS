@@ -34,7 +34,7 @@ impl DeviceMenu {
     ) -> Result<(), &'static str> {
         let snapshot = game.snapshot();
         let result = store.ok_or("partition unavailable").and_then(|store| {
-            if store.snapshot(slot) == Some(snapshot) {
+            if store.snapshot(slot) == Some(snapshot.as_slice()) {
                 Ok(())
             } else {
                 Self::commit(store, slot, Some(snapshot))
@@ -54,7 +54,7 @@ impl DeviceMenu {
     }
 
     fn preferred_game(store: &Store<'_>) -> Option<Game> {
-        Game::restore(&store.snapshot(store.preferred())?)
+        Game::restore(store.snapshot(store.preferred())?)
     }
 
     fn commit(
@@ -127,9 +127,9 @@ impl DeviceMenu {
             }
             Some(MenuAction::Load(slot)) => {
                 let snapshot = store.snapshot(slot).ok_or("save unavailable")?;
-                let restored = Game::restore(&snapshot).ok_or("invalid save")?;
+                let restored = Game::restore(snapshot).ok_or("invalid save")?;
                 if slot != store.preferred() {
-                    Self::commit(store, slot, Some(snapshot))?;
+                    Self::commit(store, slot, Some(restored.snapshot()))?;
                 }
                 log_slot(store, slot, "loaded");
                 *game = restored;
@@ -218,7 +218,7 @@ impl DeviceMenu {
 
 pub fn log_slot(store: &Store<'_>, slot: usize, action: &str) {
     if let Some(snapshot) = store.snapshot(slot) {
-        if let Some(game) = Game::restore(&snapshot) {
+        if let Some(game) = Game::restore(snapshot) {
             println!(
                 "TamaOS save {}: slot={} resident={} crc={:08x}",
                 action,
