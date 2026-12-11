@@ -68,3 +68,16 @@ compatibility, error reporting, and host and hardware evidence.
 ### Cooking clearance
 
 `aligned` via `$tamaos-architecture` and `$tamaos-rust-architect` against the design MVP clearance and [project architecture](../../architecture.md) §§3–6. `tama-domain` owns the ingredient pairs, stove window and satiety gains. `tama-ui` owns Care navigation and the transient cooking attempt, driven by semantic input and elapsed ticks. The existing pixel output and save envelope cover rendering and the resulting change in satiety. Verify recipe discovery, stove timing boundaries, snack availability, save/restore and full/partial frame equality on the host.
+
+### Furniture placement clearance
+
+`aligned` via `$tamaos-architecture` and `$tamaos-rust-architect` against
+the design MVP, render invalidation and
+[expanded save journal](../../decisions/0005-expanded-save-journal.md).
+The portable UI owns fixed layouts for the three original rooms. All
+residents in a save share them. The editor uses the existing encoder and
+Back events, and preview state has no effect on persistence. Each of the
+three catalog slots stores zero for absent or a one-based floor cell.
+Validate range and occupancy on load. A placement or removal updates the
+existing save checkpoint. Verify both axes, cancellation, room and resident
+switching, reload, legacy migration and incremental drawing on the host.

@@ -4,6 +4,7 @@
 mod arcade;
 mod art;
 mod doorstep;
+mod furniture;
 mod game;
 mod menu;
 

@@ -1,5 +1,6 @@
 use crate::arcade::{self, ActiveRound, CatalogId, Input as ArcadeInput, Legacy};
 use crate::doorstep::Doorstep;
+use crate::furniture::{self, Axis, Editor, Layout, ITEMS};
 use tama_domain::{
     cook, CookingResult, ElapsedMillis, Ingredient, InputEvent, PetState, STOVE_BURNS_MS,
 };
@@ -9,13 +10,17 @@ const PET_SAVE_BYTES: usize = 7;
 const METADATA_START: usize = 1 + PETS.len() * PET_SAVE_BYTES;
 const FURNITURE_START: usize = METADATA_START + 5;
 const V4_SAVE_LEN: usize = FURNITURE_START + 2;
-const GARDEN_START: usize = FURNITURE_START + 9;
+const FURNITURE_ROOMS: usize = 3;
+const FURNITURE_BYTES: usize = FURNITURE_ROOMS * ITEMS.len();
+const GARDEN_START: usize = FURNITURE_START + FURNITURE_BYTES;
 const CRC_START: usize = GARDEN_START + 8;
 const SAVE_VERSION: u8 = 5;
 pub const SAVE_LEN: usize = CRC_START + 2;
-pub const CHECKPOINT_LEN: usize = PETS.len() * 3 + 5;
+const FURNITURE_CHECKPOINT_START: usize = PETS.len() * 3 + 5;
+pub const CHECKPOINT_LEN: usize = FURNITURE_CHECKPOINT_START + FURNITURE_BYTES;
 pub(crate) const ROOMS: [&str; 3] = ["СПАЛЬНЯ", "КУХНЯ", "ВАННАЯ"];
-const ACTION_DOOR: u8 = 4;
+const ACTION_ROOMS: u8 = 4;
+const ACTION_DOOR: u8 = 5;
 pub(crate) const PETS: [&str; 6] = [
     "ТУНГ ТУНГ САХУР",
     "ХЕЛЛОУ КИТТИ",
@@ -62,6 +67,7 @@ pub(crate) enum Screen {
     PhotoMenu(u8),
     Camera,
     Photo,
+    Furniture(Editor),
     Guest(u8),
     Doorstep {
         visitor: u8,
@@ -128,6 +134,7 @@ pub struct Game {
     scene_interrupted: bool,
     stickers: u8,
     room_actions: u8,
+    furniture: [Layout; FURNITURE_ROOMS],
     unlocked: u8,
     fed_full: u8,
     doorstep: Doorstep,
@@ -148,6 +155,7 @@ impl Default for Game {
             scene_interrupted: false,
             stickers: 0,
             room_actions: 0,
+            furniture: [[0; ITEMS.len()]; FURNITURE_ROOMS],
             unlocked: 1,
             fed_full: 0,
             doorstep: Doorstep::default(),
@@ -208,7 +216,7 @@ impl Game {
         payload.len() == CRC_START
             && payload[0] == SAVE_VERSION
             && (payload[METADATA_START + 1] == 3
-                || payload[FURNITURE_START..].iter().any(|&byte| byte != 0))
+                || payload[GARDEN_START..].iter().any(|&byte| byte != 0))
     }
 
     /// Current needs of the active resident.
@@ -231,6 +239,7 @@ impl Game {
             Screen::PhotoMenu(_) => "photo menu",
             Screen::Camera => "camera",
             Screen::Photo => "photo",
+            Screen::Furniture(_) => "furniture",
             Screen::Guest(_) => "guest",
             Screen::Doorstep { .. } => "doorstep",
             Screen::Reaction { .. } => "reaction",
@@ -323,7 +332,11 @@ impl Game {
                 wave_ms: 450,
             },
             (Actions(2, _), Confirm) => PhotoMenu(0),
-            (Actions(..), Confirm) => Rooms(self.room as u8),
+            (Actions(3, _), Confirm) => Furniture(Editor::Catalog(0)),
+            (Actions(ACTION_ROOMS, _), Confirm) => Rooms(self.room as u8),
+            (Furniture(editor), RotateLeft | RotateRight | Confirm) => {
+                self.edit_furniture(editor, event)
+            }
             (PhotoMenu(item), RotateLeft | RotateRight) => PhotoMenu(rotate(item, 2, event)),
             (PhotoMenu(0), Confirm) => Camera,
             (PhotoMenu(_), Confirm) => Photo,
@@ -802,12 +815,68 @@ impl Game {
         self.save_warning = warning;
         if warning {
             self.screen = match self.screen {
-                Screen::Actions(ACTION_DOOR, true) => Screen::Actions(3, false),
+                Screen::Actions(ACTION_DOOR, true) => Screen::Actions(ACTION_ROOMS, false),
                 Screen::Actions(item, true) => Screen::Actions(item, false),
                 Screen::Doorstep { .. } => Screen::Home,
                 screen => screen,
             };
         }
+    }
+
+    pub(crate) fn furniture(&self) -> Layout {
+        self.furniture[self.room]
+    }
+
+    fn edit_furniture(&mut self, editor: Editor, event: InputEvent) -> Screen {
+        use Editor::{Catalog, Moving, Options};
+        use InputEvent::Confirm;
+
+        Screen::Furniture(match (editor, event) {
+            (Catalog(item), Confirm) => Options {
+                item,
+                cell: furniture::initial_cell(self.furniture(), item),
+                option: 0,
+            },
+            (Catalog(item), _) => Catalog(rotate(item, ITEMS.len() as u8, event)),
+            (Options { item, cell, option }, Confirm) => match option {
+                0 | 1 => Moving {
+                    item,
+                    cell,
+                    axis: if option == 0 {
+                        Axis::Horizontal
+                    } else {
+                        Axis::Vertical
+                    },
+                },
+                2 if furniture::available(self.furniture(), item, cell) => {
+                    self.furniture[self.room][usize::from(item)] = cell;
+                    return Screen::Home;
+                }
+                3 => {
+                    self.furniture[self.room][usize::from(item)] = 0;
+                    return Screen::Home;
+                }
+                _ => editor,
+            },
+            (Options { item, cell, option }, _) => Options {
+                item,
+                cell,
+                option: rotate(option, 4, event),
+            },
+            (Moving { item, cell, axis }, Confirm) => Options {
+                item,
+                cell,
+                option: match axis {
+                    Axis::Horizontal => 1,
+                    Axis::Vertical => 2,
+                },
+            },
+            (Moving { item, cell, axis }, _) => Moving {
+                item,
+                cell: axis.move_cell(cell, event),
+                axis,
+            },
+        })
     }
 
     pub(crate) fn hat(&self) -> bool {
@@ -944,6 +1013,7 @@ impl Game {
             *encoded = pet.snapshot();
         }
         bytes[METADATA_START..FURNITURE_START].copy_from_slice(&self.save_metadata());
+        bytes[FURNITURE_START..GARDEN_START].copy_from_slice(self.furniture.as_flattened());
         let crc = crc16(&bytes[..CRC_START]);
         bytes[CRC_START..].copy_from_slice(&crc.to_le_bytes());
         bytes
@@ -960,7 +1030,9 @@ impl Game {
         {
             *needs = [pet.satiety(), pet.mood(), pet.cleanliness()];
         }
-        checkpoint[PETS.len() * 3..].copy_from_slice(&self.save_metadata());
+        checkpoint[PETS.len() * 3..FURNITURE_CHECKPOINT_START]
+            .copy_from_slice(&self.save_metadata());
+        checkpoint[FURNITURE_CHECKPOINT_START..].copy_from_slice(self.furniture.as_flattened());
         checkpoint
     }
 
@@ -1064,6 +1136,18 @@ impl Game {
         game.stickers = stickers;
         game.room_actions = room_actions;
         game.unlocked = unlocked;
+        if bytes.len() == SAVE_LEN {
+            for (layout, &encoded) in game.furniture.iter_mut().zip(
+                payload[FURNITURE_START..GARDEN_START]
+                    .as_chunks::<{ ITEMS.len() }>()
+                    .0,
+            ) {
+                if !furniture::valid(encoded) {
+                    return None;
+                }
+                *layout = encoded;
+            }
+        }
         Some(game)
     }
 }
@@ -1123,6 +1207,166 @@ mod tests {
     use tama_domain::ElapsedMillis;
     use InputEvent::*;
 
+    fn inputs(game: &mut Game, events: &[InputEvent]) {
+        for &event in events {
+            game.input(event);
+        }
+    }
+
+    #[test]
+    fn furniture_editor_moves_both_axes_and_commits_only_confirmed_edits() {
+        let mut game = Game::default();
+        let initial_checkpoint = game.save_checkpoint();
+        let initial_snapshot = game.snapshot();
+        inputs(
+            &mut game,
+            &[
+                Confirm,
+                RotateRight,
+                RotateRight,
+                RotateRight,
+                Confirm,
+                Confirm,
+                Confirm,
+            ],
+        );
+        inputs(&mut game, &[RotateLeft, RotateRight, RotateRight]);
+        assert!(
+            game.screen
+                == Screen::Furniture(Editor::Moving {
+                    item: 0,
+                    cell: 3,
+                    axis: Axis::Horizontal,
+                })
+        );
+        inputs(&mut game, &[Confirm, Confirm, RotateRight, RotateRight]);
+        assert!(
+            game.screen
+                == Screen::Furniture(Editor::Moving {
+                    item: 0,
+                    cell: 8,
+                    axis: Axis::Vertical,
+                })
+        );
+        assert_eq!(game.furniture(), [0; 3]);
+        assert_eq!(game.save_checkpoint(), initial_checkpoint);
+        assert_eq!(game.snapshot(), initial_snapshot);
+        inputs(&mut game, &[Confirm, Confirm]);
+        assert!(game.screen == Screen::Home);
+        assert_eq!(game.furniture(), [8, 0, 0]);
+        assert_ne!(game.save_checkpoint(), initial_checkpoint);
+        let mut game = Game::restore(&game.snapshot()).unwrap();
+        assert_eq!(game.furniture(), [8, 0, 0]);
+
+        inputs(&mut game, &[OpenRooms, RotateRight, Confirm]);
+        assert_eq!(game.furniture(), [0; 3]);
+        inputs(&mut game, &[OpenRooms, RotateLeft, Confirm]);
+        assert_eq!(game.furniture(), [8, 0, 0]);
+        assert_eq!(game.active_resident(), 0);
+        inputs(&mut game, &[Visit, Confirm]);
+        assert_eq!(game.active_resident(), 1);
+        let mut game = Game::restore(&game.snapshot()).unwrap();
+        assert_eq!(game.active_resident(), 1);
+        assert_eq!(game.furniture(), [8, 0, 0]);
+        inputs(
+            &mut game,
+            &[
+                Confirm,
+                RotateRight,
+                RotateRight,
+                RotateRight,
+                Confirm,
+                Confirm,
+                Confirm,
+                RotateRight,
+                Back,
+            ],
+        );
+        assert_eq!(game.furniture(), [8, 0, 0]);
+        assert!(game.screen == Screen::Home);
+        inputs(
+            &mut game,
+            &[
+                Confirm,
+                RotateRight,
+                RotateRight,
+                RotateRight,
+                Confirm,
+                Confirm,
+                RotateLeft,
+                Confirm,
+            ],
+        );
+        assert_eq!(Game::restore(&game.snapshot()).unwrap().furniture(), [0; 3]);
+    }
+
+    #[test]
+    fn invalid_furniture_saves_fail_validation_even_with_a_valid_checksum() {
+        for invalid in [[11, 0, 0], [1, 0, 1]] {
+            let mut corrupted = Game::default().snapshot();
+            corrupted[FURNITURE_START..FURNITURE_START + ITEMS.len()].copy_from_slice(&invalid);
+            let crc = crc16(&corrupted[..CRC_START]);
+            corrupted[CRC_START..].copy_from_slice(&crc.to_le_bytes());
+            assert!(!Game::unsupported_save_version(&corrupted));
+            assert!(Game::restore(&corrupted).is_none());
+        }
+    }
+
+    #[test]
+    fn occupied_cell_does_not_replace_an_item_and_horizontal_movement_does_not_wrap() {
+        let mut game = Game::default();
+        inputs(
+            &mut game,
+            &[
+                Confirm,
+                RotateRight,
+                RotateRight,
+                RotateRight,
+                Confirm,
+                Confirm,
+                RotateLeft,
+                RotateLeft,
+                Confirm,
+            ],
+        );
+        assert_eq!(game.furniture(), [1, 0, 0]);
+        inputs(
+            &mut game,
+            &[
+                Confirm,
+                RotateRight,
+                RotateRight,
+                RotateRight,
+                Confirm,
+                RotateRight,
+                Confirm,
+                Confirm,
+            ],
+        );
+        inputs(&mut game, &[RotateLeft, Confirm, RotateRight, Confirm]);
+        assert!(
+            game.screen
+                == Screen::Furniture(Editor::Options {
+                    item: 1,
+                    cell: 1,
+                    option: 2,
+                })
+        );
+        assert_eq!(game.furniture(), [1, 0, 0]);
+        inputs(&mut game, &[RotateLeft, RotateLeft, Confirm]);
+        inputs(&mut game, &[RotateRight; 7]);
+        assert!(
+            game.screen
+                == Screen::Furniture(Editor::Moving {
+                    item: 1,
+                    cell: 5,
+                    axis: Axis::Horizontal,
+                })
+        );
+        inputs(&mut game, &[Confirm, RotateRight, Confirm]);
+        assert_eq!(game.furniture(), [1, 5, 0]);
+    }
+
     #[test]
     fn every_resident_is_selectable_and_restorable_from_a_fresh_save() {
         for resident in 0..PETS.len() {
@@ -1145,8 +1389,8 @@ mod tests {
     }
 
     #[test]
-    fn preserves_populated_regions_until_their_features_are_available() {
-        for index in [FURNITURE_START, GARDEN_START, METADATA_START + 1] {
+    fn preserves_populated_garden_fields_until_garden_is_available() {
+        for index in [GARDEN_START, METADATA_START + 1] {
             let mut bytes = Game::default().snapshot();
             bytes[index] = if index == METADATA_START + 1 { 3 } else { 1 };
             assert!(!Game::unsupported_save_version(&bytes));

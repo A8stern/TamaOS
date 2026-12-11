@@ -41,6 +41,12 @@ A personal pocket toy with pet care, cozy rooms, short games, and strange discov
 - While satiety is at or below the G04 threshold, the pet may show a hungry grimace in the room. The simulator's initial interval between cues is 30 seconds, and the grimace lasts 1.75 seconds. Trying to start a game while hungry gets an immediate response and restarts the interval. Care and navigation remain available during any reaction.
 - Check three cases in the simulator: input during a blink immediately changes the screen or starts an action, a hungry grimace interrupts an ambient scene, and without feeding the request reappears only after the interval. On the board, the same scenario can be repeated through [USB diagnostics](design.md#st7789-output-and-diagnostics), with the physical buttons and encoder checked separately.
 
+### Room furniture
+
+Open Furniture from the room actions and select a pouf, floor lamp, or side table. Select the horizontal or vertical axis and turn the encoder to move the preview. Confirm the axis position, then choose Place to keep the item in the room. Choose Remove to clear the item or Back to discard the preview.
+
+Each indoor room has its own five-column, two-row floor grid shared by its residents. Each item occupies one cell and each room can hold one of each item. An occupied cell is marked in the editor and cannot be confirmed. Confirmed furniture stays in its room when you change residents or reopen a save.
+
 ## Next-release creative brief
 
 The first playable MVP proved that TamaOS works. The next release improves that working experience by finishing animations for all six residents and refining the bedroom, kitchen, and bathroom around the existing care loop. Keep the cozy, absurd tone. Face, silhouette, and gesture carry humor and care cues in silence.
