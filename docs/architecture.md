@@ -72,7 +72,7 @@ Persistence should use a versioned save envelope with:
 - integrity check;
 - a write strategy resilient to power loss.
 
-Use the dedicated flash partition and alternating recovery records specified in [ADR-0001](decisions/0001-esp32s3-runtime-and-persistence.md). Save changed progress at bounded checkpoints.
+Use alternating recovery records and save changed progress at bounded checkpoints. [ADR-0001](decisions/0001-esp32s3-runtime-and-persistence.md) defines the original persistence policy. [ADR-0005](decisions/0005-expanded-save-journal.md) defines the expanded snapshot and separate flash journal.
 
 ## 6. Rendering and assets
 

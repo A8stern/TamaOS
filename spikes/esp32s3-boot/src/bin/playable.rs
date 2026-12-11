@@ -118,7 +118,7 @@ fn main() -> ! {
     let mut device = DeviceMenu::default();
     let mut store = Store::new(FlashStorage::new(p.FLASH));
     if let Some(store) = &store {
-        println!("TamaOS save partition ready: 24576 bytes");
+        println!("TamaOS save partitions ready: 24576 bytes each");
         for slot in 0..SLOT_COUNT {
             log_slot(store, slot, "boot");
         }

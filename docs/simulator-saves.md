@@ -8,7 +8,8 @@ Run `cargo run --locked -p tama-sim` from the repository root. Use Left and Righ
 
 The original `.tamaos/pet.save` is slot 1. Slots 2 and 3 use `.tamaos/pet-2.save` and `.tamaos/pet-3.save`. The simulator stores the last selected slot separately and saves progress automatically at checkpoints, when returning to the title, and when closing the window.
 
-Older snapshots retain their existing migration rules. If the simulator cannot remember the selected slot, it lets you play and displays a warning in the window title. Use Saves to select a slot explicitly next time.
+The simulator opens snapshot versions 1–4 and converts them to version 5 at
+the next save checkpoint. Opening an older snapshot alone leaves its file intact. If the simulator cannot remember the selected slot, it lets you play and displays a warning in the window title. Use Saves to select a slot explicitly next time.
 
 `cargo run --locked -p tama-sim -- --smoke-test` opens the title briefly without accessing the saves.
 

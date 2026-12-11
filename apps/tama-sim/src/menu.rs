@@ -17,15 +17,16 @@ pub(super) struct Session {
     pub game: Game,
     pub selection_saved: bool,
     slot: usize,
-    saved: [u8; SAVE_LEN],
+    saved: Option<[u8; SAVE_LEN]>,
     attempted: [u8; CHECKPOINT_LEN],
     last_save: Instant,
 }
 
 impl Session {
-    fn new(mut game: Game, slot: usize, now: Instant, selection_saved: bool) -> Self {
+    fn new(save: LoadedSave, slot: usize, now: Instant, selection_saved: bool) -> Self {
+        let LoadedSave { mut game, current } = save;
         game.set_save_warning(!selection_saved);
-        let saved = game.snapshot();
+        let saved = current.then(|| game.snapshot());
         let attempted = game.save_checkpoint();
         Self {
             game,
@@ -48,9 +49,9 @@ impl Session {
         self.last_save = now;
         self.attempted = checkpoint;
         let snapshot = self.game.snapshot();
-        if snapshot != self.saved {
+        if Some(snapshot) != self.saved {
             save(&menu.paths[self.slot], &snapshot)?;
-            self.saved = snapshot;
+            self.saved = Some(snapshot);
         }
         Ok(())
     }
@@ -100,7 +101,8 @@ impl Menu {
         self.slots = self.paths.each_ref().map(|path| read_slot(path).0);
         self.residents = self
             .continue_slot()
-            .and_then(|i| read_slot(&self.paths[i]).1);
+            .and_then(|i| read_slot(&self.paths[i]).1)
+            .map(|save| save.game);
     }
 
     fn context(&self) -> MenuContext {
@@ -116,8 +118,8 @@ impl Menu {
 
     pub fn resume_on_boot(&self, now: Instant) -> Option<Session> {
         let slot = self.continue_slot()?;
-        let game = read_slot(&self.paths[slot]).1?;
-        Some(Session::new(game, slot, now, true))
+        let save = read_slot(&self.paths[slot]).1?;
+        Some(Session::new(save, slot, now, true))
     }
 
     pub fn title(&mut self) {
@@ -125,7 +127,7 @@ impl Menu {
         self.state = MenuState::default();
     }
 
-    fn activate(&mut self, slot: usize, game: Game, now: Instant) -> Session {
+    fn activate(&mut self, slot: usize, loaded: LoadedSave, now: Instant) -> Session {
         if self.preferred != slot || !self.selection_saved {
             self.selection_saved = match save(&self.marker, &[slot as u8]) {
                 Ok(()) => true,
@@ -136,7 +138,7 @@ impl Menu {
             };
             self.preferred = slot;
         }
-        Session::new(game, slot, now, self.selection_saved)
+        Session::new(loaded, slot, now, self.selection_saved)
     }
 
     fn start(&mut self, slot: usize, resident: usize, now: Instant) -> io::Result<Option<Session>> {
@@ -144,12 +146,19 @@ impl Menu {
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "invalid resident"))?;
         save(&self.paths[slot], &game.snapshot())?;
         self.refresh();
-        Ok(Some(self.activate(slot, game, now)))
+        Ok(Some(self.activate(
+            slot,
+            LoadedSave {
+                game,
+                current: true,
+            },
+            now,
+        )))
     }
 
     fn resume(&mut self, slot: usize, now: Instant) -> io::Result<Option<Session>> {
         match read_slot(&self.paths[slot]).1 {
-            Some(game) => Ok(Some(self.activate(slot, game, now))),
+            Some(save) => Ok(Some(self.activate(slot, save, now))),
             None => {
                 self.refresh();
                 self.notice = "СОХРАНЕНИЕ НЕДОСТУПНО";
@@ -241,7 +250,12 @@ impl Menu {
     }
 }
 
-fn read_slot(path: &Path) -> (Slot, Option<Game>) {
+struct LoadedSave {
+    game: Game,
+    current: bool,
+}
+
+fn read_slot(path: &Path) -> (Slot, Option<LoadedSave>) {
     let file = match File::open(path) {
         Ok(file) => file,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return (Slot::Empty, None),
@@ -251,7 +265,13 @@ fn read_slot(path: &Path) -> (Slot, Option<Game>) {
     if file.take(1025).read_to_end(&mut data).is_err() {
         (Slot::Unavailable, None)
     } else if let Some(game) = Game::restore(&data) {
-        (Slot::Ready, Some(game))
+        (
+            Slot::Ready,
+            Some(LoadedSave {
+                game,
+                current: data.len() == SAVE_LEN,
+            }),
+        )
     } else if data.len() <= 1024 && Game::unsupported_save_version(&data) {
         (Slot::Unsupported, None)
     } else {
@@ -281,6 +301,30 @@ mod tests {
             session = menu.input(event, Instant::now()).unwrap();
         }
         session
+    }
+
+    #[test]
+    fn migrates_a_v4_file_on_the_next_save_and_reopens_it() {
+        with_save_path("migrate-v4", |path| {
+            let legacy = [
+                4, 70, 80, 90, 64, 226, 1, 0, 80, 80, 80, 0, 0, 0, 0, 80, 80, 80, 0, 0, 0, 0, 80,
+                80, 80, 0, 0, 0, 0, 80, 80, 80, 0, 0, 0, 0, 80, 80, 80, 0, 0, 0, 0, 0, 2, 1, 1, 3,
+                3, 50,
+            ];
+            fs::write(path, legacy).unwrap();
+            let menu = Menu::new(path, true);
+            let now = Instant::now();
+            let mut session = menu.resume_on_boot(now).unwrap();
+            assert_eq!(fs::read(path).unwrap(), legacy);
+            session.persist(&menu, now, true).unwrap();
+            let migrated = fs::read(path).unwrap();
+            assert_eq!(migrated.len(), 67);
+            assert_eq!(migrated[0], 5);
+            assert_eq!(migrated[1..48], legacy[1..48]);
+            assert_eq!(migrated[48..65], [0; 17]);
+            let reopened = Menu::new(path, true).resume_on_boot(now).unwrap();
+            assert_eq!(reopened.game.snapshot().as_slice(), migrated);
+        });
     }
 
     #[test]
@@ -462,11 +506,12 @@ mod tests {
                 ],
             )
             .unwrap();
-            assert_eq!(read_slot(path).1.unwrap().active_resident(), 1);
+            assert_eq!(read_slot(path).1.unwrap().game.active_resident(), 1);
             assert_eq!(
                 read_slot(&path.with_file_name("pet-2.save"))
                     .1
                     .unwrap()
+                    .game
                     .resident_count(),
                 1
             );

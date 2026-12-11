@@ -65,9 +65,24 @@ launchctl bootout "gui/$(id -u)/com.tamaos.usb-clock"
 
 ## Save checkpoints
 
-The playable firmware uses the checked-in partition table with a 24 KiB `tama_saves` region beginning at `0xfb0000`. The app and service partition offsets retain their original bounds. Use the root flash command so the firmware and its partition table stay together. The adapter rejects a missing, overlapping, encrypted, or mismatched save partition.
+The checked-in partition table keeps the 24 KiB legacy `tama_saves` region
+at `0xfb0000` and places the 24 KiB `tama_saves_v2` region at `0xfb6000`.
+Use the root flash command to flash the firmware with its partition table.
+The app and service partition offsets retain their original bounds. Storage
+opens only if both save partitions pass the bounds and type checks.
 
-The three slots each have two 4 KiB sectors. The existing snapshot is wrapped in a 72-byte record with a slot ID, sequence, CRC, and a commit marker. Records alternate between sectors. A sector holds 56 records, so after both sectors fill, the same sector is erased at most once per 112 commits to that slot in normal operation. This describes the write policy, not a measured flash lifetime.
+Each of the three slots owns two 4 KiB sectors per partition. The new
+journal stores 88-byte records in the inactive sector and erases that sector
+when it fills. Each sector holds 46 records. In steady state each sector is
+erased once per 92 commits to that slot, compared with once per 112 for the
+legacy journal. This is a write count. Flash lifetime depends on the
+workload and the device.
+
+Startup can resume a legacy slot. The next normal save writes that slot to
+the new journal. A downgrade continues from legacy history, and upgrading
+again resumes the newest readable migrated slot. Unmigrated slots remain
+available in Saves. Avoid a full-chip erase to keep both histories.
+See [ADR-0005](decisions/0005-expanded-save-journal.md).
 
 The firmware writes when the game checkpoint changes and when returning to the title with unsaved state. Clock ticks that only update the timer remainder do not trigger writes. Checkpoint frequency during play depends on player activity, so the erase rate per hour still needs workload and device-specific endurance measurements. The firmware shows a warning after a failed in-game write and retries at five-second intervals. Selecting a starting hero alone does not write. The device resumes the latest valid save at startup. In the room, tap Back to return to the title or hold Back and release to trigger a visit.
 

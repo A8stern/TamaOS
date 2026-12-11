@@ -5,8 +5,11 @@ use tama_domain::{InputEvent, PetState};
 const LEGACY_PETS: u8 = 4;
 const PET_SAVE_BYTES: usize = 7;
 const METADATA_START: usize = 1 + PETS.len() * PET_SAVE_BYTES;
-const CRC_START: usize = METADATA_START + 5;
-const SAVE_VERSION: u8 = 4;
+const FURNITURE_START: usize = METADATA_START + 5;
+const V4_SAVE_LEN: usize = FURNITURE_START + 2;
+const GARDEN_START: usize = FURNITURE_START + 9;
+const CRC_START: usize = GARDEN_START + 8;
+const SAVE_VERSION: u8 = 5;
 pub const SAVE_LEN: usize = CRC_START + 2;
 pub const CHECKPOINT_LEN: usize = PETS.len() * 3 + 5;
 pub(crate) const ROOMS: [&str; 3] = ["СПАЛЬНЯ", "КУХНЯ", "ВАННАЯ"];
@@ -181,7 +184,19 @@ impl Game {
     }
 
     pub fn unsupported_save_version(bytes: &[u8]) -> bool {
-        matches!(bytes, [payload @ .., a, b] if payload.first().is_some_and(|&version| version > SAVE_VERSION) && crc16(payload) == u16::from_le_bytes([*a, *b]))
+        let [version, .., a, b] = bytes else {
+            return false;
+        };
+        let payload = &bytes[..bytes.len() - 2];
+        (*version > SAVE_VERSION || Self::uses_pending_save_fields(payload))
+            && crc16(payload) == u16::from_le_bytes([*a, *b])
+    }
+
+    fn uses_pending_save_fields(payload: &[u8]) -> bool {
+        payload.len() == CRC_START
+            && payload[0] == SAVE_VERSION
+            && (payload[METADATA_START + 1] == 3
+                || payload[FURNITURE_START..].iter().any(|&byte| byte != 0))
     }
 
     /// Current needs of the active resident.
@@ -849,7 +864,7 @@ impl Game {
         {
             *encoded = pet.snapshot();
         }
-        bytes[METADATA_START..CRC_START].copy_from_slice(&self.save_metadata());
+        bytes[METADATA_START..FURNITURE_START].copy_from_slice(&self.save_metadata());
         let crc = crc16(&bytes[..CRC_START]);
         bytes[CRC_START..].copy_from_slice(&crc.to_le_bytes());
         bytes
@@ -881,7 +896,7 @@ impl Game {
     }
 
     pub fn restore(bytes: &[u8]) -> Option<Self> {
-        if !matches!(bytes.len(), 24 | 31 | 36 | SAVE_LEN) {
+        if !matches!(bytes.len(), 24 | 31 | 36 | V4_SAVE_LEN | SAVE_LEN) {
             return None;
         }
         let [payload @ .., a, b] = bytes else {
@@ -890,7 +905,15 @@ impl Game {
         if crc16(payload) != u16::from_le_bytes([*a, *b]) {
             return None;
         }
-        let (snapshots, active, room, stickers, room_actions, unlocked) = match payload {
+        let resident_payload = if bytes.len() == SAVE_LEN {
+            if payload[0] != SAVE_VERSION || Self::uses_pending_save_fields(payload) {
+                return None;
+            }
+            &payload[..FURNITURE_START]
+        } else {
+            payload
+        };
+        let (snapshots, active, room, stickers, room_actions, unlocked) = match resident_payload {
             [1, snapshots @ .., active, room, stickers]
                 if snapshots.len() == 18 && *active < 3 && *room < 4 && *stickers <= FIRST_GAME =>
             {
@@ -914,13 +937,14 @@ impl Game {
                     LEGACY_PETS,
                 )
             }
-            [version @ (3 | 4), snapshots @ .., active, room, stickers, room_actions, unlocked]
+            [version @ (3 | 4 | SAVE_VERSION), snapshots @ .., active, room, stickers, room_actions, unlocked]
                 if ((*version == 3
                     && snapshots.len() == usize::from(LEGACY_PETS) * PET_SAVE_BYTES
                     && *unlocked <= LEGACY_PETS)
-                    || (*version == 4
+                    || (*version >= 4
                         && snapshots.len() == PETS.len() * PET_SAVE_BYTES
-                        && usize::from(*unlocked) <= PETS.len()))
+                        && usize::from(*unlocked) <= PETS.len()
+                        && (*version != SAVE_VERSION || bytes.len() == SAVE_LEN)))
                     && *active < *unlocked
                     && usize::from(*room) < ROOMS.len()
                     && *stickers <= 31
@@ -1039,6 +1063,32 @@ mod tests {
         bytes[CRC_START..].copy_from_slice(&crc.to_le_bytes());
         assert!(Game::unsupported_save_version(&bytes));
         assert!(Game::restore(&bytes).is_none());
+    }
+
+    #[test]
+    fn preserves_populated_regions_until_their_features_are_available() {
+        for index in [FURNITURE_START, GARDEN_START, METADATA_START + 1] {
+            let mut bytes = Game::default().snapshot();
+            bytes[index] = if index == METADATA_START + 1 { 3 } else { 1 };
+            assert!(!Game::unsupported_save_version(&bytes));
+            let crc = crc16(&bytes[..CRC_START]);
+            bytes[CRC_START..].copy_from_slice(&crc.to_le_bytes());
+            assert!(Game::unsupported_save_version(&bytes));
+            assert!(Game::restore(&bytes).is_none());
+        }
+    }
+
+    #[test]
+    fn version_one_migrates_with_its_precise_timer() {
+        let mut old = [0; 24];
+        old[..7].copy_from_slice(&[1, 45, 70, 0x40, 0xe2, 1, 0]);
+        old[19..22].copy_from_slice(&[0, 3, FIRST_GAME]);
+        let crc = crc16(&old[..22]);
+        old[22..].copy_from_slice(&crc.to_le_bytes());
+        let game = Game::restore(&old).unwrap();
+        assert_eq!(game.needs().snapshot(), [45, 70, 80, 0x40, 0xe2, 1, 0]);
+        let migrated = game.snapshot();
+        assert_eq!(Game::restore(&migrated).unwrap().snapshot(), migrated);
     }
 
     #[test]
