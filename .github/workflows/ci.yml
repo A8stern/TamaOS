@@ -19,3 +19,59 @@ jobs:
           components: rustfmt, clippy
       - name: Run repository harness
         run: make ci
+
+  venus-run-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Verify the macOS launcher
+        run: make ci PROJECT=venus-run
+
+  firmware:
+    needs: [ci, venus-run-macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install pinned ESP toolchain
+        run: |
+          cargo install --root .espup espup --version 0.19.0 --locked
+          .espup/bin/espup install --targets esp32s3 --toolchain-version 1.97.0.0 --export-file .espup/export-esp.sh
+      - name: Build playable firmware
+        run: |
+          . .espup/export-esp.sh
+          make firmware PROJECT=firmware
+          mkdir firmware-assets
+          cp spikes/esp32s3-boot/target/xtensa-esp32s3-none-elf/release/playable firmware-assets/tamaos-esp32s3.elf
+          cp spikes/esp32s3-boot/partitions.csv firmware-assets/partitions.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tamaos-esp32s3
+          path: firmware-assets/
+          if-no-files-found: error
+
+  publish-firmware:
+    needs: firmware
+    if: github.repository == 'A8stern/TamaOS' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: tamaos-esp32s3
+          path: firmware-assets
+      - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        with:
+          tag_name: firmware-${{ github.sha }}
+          target_commitish: ${{ github.sha }}
+          name: ESP32-S3 build ${{ github.sha }}
+          prerelease: true
+          make_latest: 'false'
+          fail_on_unmatched_files: true
+          files: |
+            firmware-assets/tamaos-esp32s3.elf
+            firmware-assets/partitions.csv
