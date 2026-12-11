@@ -15,7 +15,7 @@ Use this as an index, not as a substitute for inspecting live state. When this f
 | Registered executable projects | `harness/projects` |
 | Registered language review profiles | `harness/review-profiles.json` |
 | Hardware facts and unknowns | `docs/tamagotchi-components.md` |
-| Work scope, dependencies, and temporary status | Linear issue |
+| Work scope, dependencies, and temporary status | Gleb Task Tracker, project `TAM` |
 | Implementation discussion and verification evidence | GitHub pull request |
 | Observed automated verification | local command output and GitHub Actions |
 
@@ -27,9 +27,9 @@ Use this as an index, not as a substitute for inspecting live state. When this f
 - GitHub linear commit history and conversation resolution are required; force-push and branch deletion are disabled.
 - Require one approving review and dismiss stale approvals when the pull request diff changes. The rule applies to administrators.
 - `.github/workflows/trusted-approval.yml` can approve only an `A8stern` pull request from the same repository when a `tamaos/TAM-*` draft is marked ready and its head still matches the reviewed event SHA. Fork pull requests and later pushes are not auto-approved.
-- Linear project queues: `Creative`, `Game Implementation`, `Core & Performance`, and `Hardware Lab`.
-- Branch convention: `tamaos/<LINEAR-ID>`; commit subject convention: `<LINEAR-ID>: <imperative summary>`.
-- Merge convention: squash one Linear-issue-sized change into one `main` commit and mark the issue `Done` only after merge.
+- The Gleb Task Tracker areas for TamaOS are `Creative`, `Game Implementation`, `Core & Performance`, and `Hardware Lab`.
+- Branches, commits, and PR titles use local `TAM-*` IDs as described in the [delivery conventions](../../../../docs/development-process.md#3-github-flow).
+- Merge convention: squash one task-sized change into one `main` commit and mark the task `Done` only after merge.
 
 Verify live GitHub settings before claiming they still hold.
 

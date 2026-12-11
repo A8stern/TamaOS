@@ -16,7 +16,7 @@ For every new implementation capability, the strategist routes the task through 
 
 It is language-independent and sits before implementation. It may route work to the architecture coordinator, engineer, hardware engineer, common code agent plus a language agent, review coordinator, or a future specialist such as security/safety. It names a missing capability instead of inventing a skill that is not installed.
 
-The strategist persists the execution brief as a Linear issue in one of four project queues: `Creative`, `Game Implementation`, `Core & Performance`, or `Hardware Lab`. It records real blocking relationships across queues and returns the issue identifier to the primary agent. It may create or update only that owning Linear issue and its dependency links; it does not implement, review, mutate GitHub, or become the integration owner. An already narrow task with an obvious owner can bypass strategic analysis, but executable work still needs a Linear issue before a branch is created.
+The strategist persists the execution brief as a Gleb Task Tracker task in the appropriate [TamaOS area](development-process.md#2-local-task-flow). It records blocking relationships across areas and returns the local `TAM-*` task ID to the primary agent. It may create or update only the owning local tasks and their dependency links. The primary agent owns implementation and GitHub delivery. An already narrow task with an obvious owner can bypass strategic analysis, but executable work still needs a local task before a branch is created.
 
 ### TamaOS Engineer
 
@@ -76,4 +76,4 @@ Specialists should not edit overlapping files in parallel. The primary agent own
 - Role-specific decision guidance belongs in that role's `SKILL.md`.
 - Detailed role knowledge belongs in the skill's `references/` directory.
 - Product and engineering facts remain in their canonical repository documents and are linked, not copied into every role.
-- Task scope, dependencies, and temporary progress belong in Linear; implementation evidence and discussion belong in pull requests.
+- Task scope, dependencies, and progress belong in Gleb Task Tracker. Pull requests hold implementation evidence and discussion.
